@@ -20,7 +20,7 @@ LocalFrame 是一个 Windows 本地摄影选片与归档工具，使用 PySide6 
 
 - **数据集中存放**：运行时设置、素材索引、人脸库都保存在软件根目录的 `LocalFrameData` 文件夹。
 - **拖拽更新**：将新版更新包 `.zip` 拖入窗口，仅替换程序目录并保留 `LocalFrameData` 和照片，失败可回滚。
-- <img width="362" height="212" alt="20261231233753_24_2" src="https://github.com/user-attachments/assets/27e316ac-7f21-45fb-bbc2-95362a0cf13a" />
+<img width="559" height="299" alt="20261231235317_29_2" src="https://github.com/user-attachments/assets/9b46d5a8-532f-4372-8bdd-1980edb1ffc5" />
 
 
 当前版本：`1.0.1`　作者签名：`TragicMars`
