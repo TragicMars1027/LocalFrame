@@ -2,13 +2,13 @@
 
 LocalFrame 是一个 Windows 本地摄影选片与归档工具，使用 PySide6 构建。它专注于在本地浏览大量照片、快速评级筛选、按人物分组整理照片；选片和标记阶段不联网、不修改原图，归档移动由你手动触发。
 
-**当前版本：`1.0.2`　作者签名：`TragicMars`**
+**当前版本：`1.0.3`　作者签名：`TragicMars`**
 
 ## 下载
 
 前往 [GitHub Releases](https://github.com/TragicMars1027/LocalFrame/releases/latest) 下载 Windows 便携版：
 
-- `LocalFrame-1.0.2-Portable-Models.zip`：包含 `LocalFrame.exe`、`_internal/`（含两个离线模型）和 `LICENSE`
+- `LocalFrame-1.0.3-Portable-Models.zip`：包含 `LocalFrame.exe`、`_internal/`（含两个离线模型）和 `LICENSE`
 - 解压后双击 `LocalFrame.exe` 即可运行，无需安装
 - 首次运行会在软件根目录创建 `LocalFrameData` 文件夹保存设置、索引和人脸数据
 
@@ -89,7 +89,7 @@ LocalFrame 离线运行，不收集、不上传照片、缩略图、人脸特征
 .\build_portable.bat
 ```
 
-输出目录：`dist-1.0.2\LocalFrame\`，其中包含 `LocalFrame.exe`、`_internal/` 和 `LICENSE`。需要安装 `requirements.txt` 中的构建依赖。
+输出目录：`dist-1.0.3\LocalFrame\`，其中包含 `LocalFrame.exe`、`_internal/` 和 `LICENSE`。需要安装 `requirements.txt` 中的构建依赖。
 
 更新包 ZIP 的根目录（或单层文件夹内）应包含：
 

@@ -21,6 +21,11 @@ def make_update_zip(path, *, wrapper="", include_data=False, version="1.0.1", au
 
 
 class UpdaterTests(unittest.TestCase):
+    def test_version_tuple_orders_release_versions(self):
+        self.assertEqual(updater.version_tuple("v1.0.3"), (1, 0, 3))
+        self.assertGreater(updater.version_tuple("1.0.3"), updater.version_tuple("1.0.2"))
+        self.assertEqual(updater.version_tuple("未知版本"), ())
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

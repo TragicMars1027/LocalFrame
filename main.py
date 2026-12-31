@@ -32,7 +32,7 @@ except ImportError as exc:
     raise SystemExit('缺少 PySide6。请安装 requirements.txt 后重试。') from exc
 
 UI_TOKENS = {"size_icon": 16, "size_control": 38, "space_1": 4, "space_2": 8, "space_3": 12, "space_4": 14, "space_5": 18, "space_6": 24, "radius_small": 10, "radius_medium": 14, "radius_large": 22, "sidebar_pad": 16, "section_gap": 14}
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 APP_AUTHOR = "TragicMars"
 APP_LICENSE = "GPL-3.0"
 APP_REPOSITORY = "https://github.com/TragicMars1027/LocalFrame"
@@ -4489,6 +4489,27 @@ class MainWindow(QMainWindow):
         if not (target / updater.EXE_NAME).is_file():
             QMessageBox.warning(self, '无法更新', '找不到当前 LocalFrame.exe。'); return False
         en = self.language == 'en'
+        incoming_version = updater.version_tuple(info.version)
+        current_version = updater.version_tuple(APP_VERSION)
+        if not incoming_version:
+            if en:
+                message = ('This archive has no version metadata (update.json), so it cannot be verified. '
+                           'Please use a package such as LocalFrame-1.0.3-Portable-Models.zip.')
+            else:
+                message = ('更新包缺少版本信息（update.json），无法确认版本，已取消更新。\n'
+                           f'请拖入新版便携包，例如 LocalFrame-{APP_VERSION}-Portable-Models.zip；'
+                           '不要拖入旧的 LocalFrame.zip。')
+            QMessageBox.warning(self, 'Incompatible update package' if en else '更新包版本无效', message)
+            return False
+        if incoming_version < current_version:
+            if en:
+                message = (f'Current version is v{APP_VERSION}, but this package is v{info.version}. '
+                           'Older packages cannot be installed over a newer version.')
+            else:
+                message = (f'当前版本为 v{APP_VERSION}，该更新包为较旧的 v{info.version}。\n'
+                           '不能使用旧包覆盖新版本，已取消更新。')
+            QMessageBox.warning(self, 'Older update package' if en else '更新包版本较旧', message)
+            return False
         version_line = f'v{info.version}' if info.version and info.version != '未知版本' else ('new version' if en else '新版本')
         if en:
             prompt = (f'LocalFrame {version_line} detected (signed by {info.author}).\n\n'

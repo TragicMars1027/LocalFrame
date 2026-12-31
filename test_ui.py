@@ -547,7 +547,7 @@ class LocalFrameUITests(unittest.TestCase):
         with zipfile.ZipFile(package, 'w', zipfile.ZIP_DEFLATED) as zf:
             zf.writestr('LocalFrame.exe', b'new-exe')
             zf.writestr('_internal/runtime.txt', b'new-runtime')
-            zf.writestr('update.json', json.dumps({'app':'LocalFrame','version':'1.0.1','author':'TragicMars'}))
+            zf.writestr('update.json', json.dumps({'app':'LocalFrame','version':main.APP_VERSION,'author':'TragicMars'}))
         target = Path(self.temp.name) / 'target'
         target.mkdir()
         (target / 'LocalFrame.exe').write_bytes(b'old-exe')
@@ -572,6 +572,24 @@ class LocalFrameUITests(unittest.TestCase):
         self.assertEqual(called_target, target)
         self.assertEqual(pid, os.getpid())
         self.assertEqual(data.read_text(encoding='utf-8'), 'keep')
+
+    def test_drop_update_rejects_unversioned_and_older_packages(self):
+        from PySide6.QtWidgets import QMessageBox
+        package = Path(self.temp.name) / 'LocalFrame.zip'
+        package.write_bytes(b'placeholder')
+        target = Path(self.temp.name) / 'target'
+        target.mkdir()
+        (target / 'LocalFrame.exe').write_bytes(b'old-exe')
+        for version in ('未知版本', '1.0.2'):
+            info = main.updater.UpdateInfo(package, '', version, 'TragicMars', 2, 10)
+            with patch.object(main.sys, 'frozen', True, create=True), \
+                    patch.object(main.updater, 'application_dir', return_value=target), \
+                    patch.object(main.updater, 'inspect_update_package', return_value=info), \
+                    patch.object(QMessageBox, 'warning') as warn:
+                self.assertFalse(self.window.start_update_from_zip(package))
+                self.assertTrue(warn.called)
+                self.assertIn(main.APP_VERSION, warn.call_args.args[2])
+        self.assertIsNone(self.window._update_progress)
 
     def test_person_group_lock_button_has_fixed_room(self):
         from PySide6.QtWidgets import QListWidget, QListWidgetItem

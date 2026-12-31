@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,12 @@ DATA_DIR_NAME = "LocalFrameData"
 
 class UpdatePackageError(Exception):
     """Raised when a dropped file is not a valid LocalFrame update package."""
+
+
+def version_tuple(value: object) -> tuple[int, ...]:
+    """Parse numeric version parts such as 1.0.2 / v1.0.2; empty when unknown."""
+    parts = re.findall(r"\d+", str(value or ""))
+    return tuple(int(part) for part in parts[:4]) if parts else ()
 
 
 @dataclass(frozen=True)
