@@ -2,17 +2,26 @@
 
 LocalFrame 是一个 Windows 本地摄影选片与归档工具，使用 PySide6 构建。它专注于在本地浏览大量照片、快速评级筛选、按人物分组整理照片；选片和标记阶段不联网、不修改原图，归档移动由你手动触发。
 
-![LocalFrame](assets/localframe.png)
 
 ## 功能
 
 - **本地选片灯箱**：大图预览、胶片栏、星级与旗标、快捷键盘操作、适应/填充切换。
 - **文件夹树与递归筛选**：选择任意文件夹时显示该文件夹及所有子文件夹内的照片；支持搜索、星级和旗标筛选。
+<img width="1920" height="1056" alt="20261231234049_25_2" src="https://github.com/user-attachments/assets/a69e9201-7b0a-41a6-858a-45472d8d356c" />
+
 - **多格式合卡**：同目录同主文件名（忽略大小写）的 RAW/JPG/PSD 等视为一张卡片，可在格式间切换，双击按照系统默认应用打开。
-- **标记与归档**：SQLite 素材索引 + XMP 边车；支持同目录格式归档、文件名冲突处理与人物归档到文件夹。
+- <img width="362" height="212" alt="20261231233753_24_2" src="https://github.com/user-attachments/assets/b4c570d7-343f-4a55-a8d7-74f15fffb320" />
+
+- **标记与归档**：SQLite 素材索引 + XMP 边车；支持人物归档到文件夹。
+- <img width="1017" height="627" alt="20261231234556_26_2" src="https://github.com/user-attachments/assets/b22b311b-c801-47b5-a0e5-22b9642b1168" />
+
 - **本地人脸分组**：SCRFD 人脸检测 + ArcFace 512 维特征，支持手动框选命名、按人物锁定/重新扫描/清除、跨图匹配和人物组归档。
+- <img width="1920" height="1056" alt="20261231234856_27_2" src="https://github.com/user-attachments/assets/3dfaf9d0-7593-4394-811b-70e55934fca3" />
+
 - **数据集中存放**：运行时设置、素材索引、人脸库都保存在软件根目录的 `LocalFrameData` 文件夹。
 - **拖拽更新**：将新版更新包 `.zip` 拖入窗口，仅替换程序目录并保留 `LocalFrameData` 和照片，失败可回滚。
+- <img width="362" height="212" alt="20261231233753_24_2" src="https://github.com/user-attachments/assets/27e316ac-7f21-45fb-bbc2-95362a0cf13a" />
+
 
 当前版本：`1.0.1`　作者签名：`TragicMars`
 
