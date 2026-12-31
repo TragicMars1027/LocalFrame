@@ -90,10 +90,9 @@ assets/                  应用图标
 test_*.py                回归测试
 ```
 
-## 模型与许可
+## 许可证
 
+- 本仓库代码采用 **GNU General Public License v3.0**（GPL-3.0），完整条款见 [`LICENSE`](LICENSE)。
 - InsightFace 代码为 MIT。
 - `buffalo_l` 模型权重（`det_10g.onnx`、`w600k_r50.onnx`）按其上游说明仅供非商业研究用途；本仓库不提交模型权重，需要自行下载。
-- 详细说明见 [`models/README.md`](models/README.md) 和 [`models/licenses/THIRD_PARTY_NOTICES.md`](models/licenses/THIRD_PARTY_NOTICES.md)。
-
-> 本仓库的代码许可证尚未指定。上传到 GitHub 前请根据你的发布计划添加 `LICENSE` 文件（例如 MIT、GPL-3.0 或保留所有权利）。
+- 模型与第三方许可的详细说明见 [`models/README.md`](models/README.md) 和 [`models/licenses/THIRD_PARTY_NOTICES.md`](models/licenses/THIRD_PARTY_NOTICES.md)。

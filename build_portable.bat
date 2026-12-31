@@ -5,4 +5,5 @@ python -c "import PySide6, PIL, PyInstaller, cv2, numpy" >nul 2>nul
 if errorlevel 1 (echo Runtime/build packages missing. Run: python -m pip install -r requirements.txt& exit /b 1)
 python -m PyInstaller --noconfirm --clean --distpath dist-1.0.1 --workpath build-1.0.1 LocalFrame.spec
 if errorlevel 1 (echo Build failed.& exit /b 1)
+copy /Y "LICENSE" "dist-1.0.1\LocalFrame\LICENSE" >nul
 echo Portable app: dist-1.0.1\LocalFrame\LocalFrame.exe
