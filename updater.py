@@ -1,7 +1,8 @@
 """Portable drag-and-drop updater for LocalFrame.
 
-The running application only stages a trusted update zip and launches a tiny
-PowerShell helper.  The helper waits for the GUI process to exit, swaps only
+The running application stages a trusted update zip (showing extraction
+progress), then launches a PowerShell helper.  The helper owns a small WPF
+progress window, waits for the GUI process to exit, swaps only
 ``LocalFrame.exe`` and ``_internal`` in place, starts the new executable, and
 never touches ``LocalFrameData`` (settings, catalogs, face database) or photos.
 """
@@ -38,6 +39,7 @@ class UpdateInfo:
     version: str
     author: str
     file_count: int
+    payload_bytes: int = 0
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,7 @@ class UpdatePlan:
     script_path: Path
     log_path: Path
     backup_dir: Path
+    progress_path: Path | None = None
 
 
 def _normalized_names(zf: zipfile.ZipFile) -> list[str]:
@@ -93,17 +96,19 @@ def inspect_update_package(zip_path: str | Path) -> UpdateInfo:
         with zipfile.ZipFile(path) as zf:
             names = _normalized_names(zf)
             prefix = _package_prefix(names)
-            relatives: list[str] = []
-            for name in names:
+            relatives: list[tuple[str, int]] = []
+            for item in zf.infolist():
+                name = item.filename.replace("\\", "/")
                 if not name.startswith(prefix):
                     raise UpdatePackageError(f"更新包包含不在同一根目录的文件：{name}")
                 relative = name[len(prefix):]
                 if not relative or relative.endswith("/"):
                     continue
-                relatives.append(_relative_safe(relative))
-            if EXE_NAME not in relatives:
+                relatives.append((_relative_safe(relative), max(0, int(item.file_size))))
+            relative_names = [rel for rel, _size in relatives]
+            if EXE_NAME not in relative_names:
                 raise UpdatePackageError("压缩包内未找到 LocalFrame.exe。")
-            if not any(rel.startswith("_internal/") for rel in relatives):
+            if not any(rel.startswith("_internal/") for rel in relative_names):
                 raise UpdatePackageError("压缩包内未找到 _internal 运行目录。")
             version, author = "", "TragicMars"
             meta_name = prefix + META_NAME
@@ -119,10 +124,12 @@ def inspect_update_package(zip_path: str | Path) -> UpdateInfo:
                     raise UpdatePackageError(f"更新包属于其他应用：{app}")
                 version = str(meta.get("version") or "").strip()
                 author = str(meta.get("author") or "TragicMars").strip()
-            payload_count = sum(1 for rel in relatives if rel == EXE_NAME or rel.startswith("_internal/"))
+            payload_count = sum(1 for rel, _size in relatives if rel == EXE_NAME or rel.startswith("_internal/"))
+            payload_bytes = sum(size for rel, size in relatives if rel == EXE_NAME or rel.startswith("_internal/"))
             if not payload_count:
                 raise UpdatePackageError("更新包没有可安装的程序文件。")
-            return UpdateInfo(path, prefix, version or "未知版本", author or "TragicMars", payload_count)
+            return UpdateInfo(path, prefix, version or "未知版本", author or "TragicMars",
+                              payload_count, payload_bytes)
     except zipfile.BadZipFile as exc:
         raise UpdatePackageError("压缩包已损坏或格式不受支持。") from exc
 
@@ -136,10 +143,17 @@ def stage_update_package(zip_path: str | Path, work_dir: str | Path, info: Updat
     if work.exists():
         shutil.rmtree(work)
     stage.mkdir(parents=True, exist_ok=True)
-    total = max(1, info.file_count)
+    total = max(1, info.payload_bytes)
     done = 0
     try:
         with zipfile.ZipFile(info.zip_path) as zf:
+            if info.payload_bytes <= 0:
+                total = max(1, sum(
+                    max(0, int(item.file_size)) for item in zf.infolist()
+                    if not item.is_dir() and item.filename.replace("\\", "/").startswith(info.prefix)
+                    and (item.filename.replace("\\", "/")[len(info.prefix):] == EXE_NAME
+                         or item.filename.replace("\\", "/")[len(info.prefix):].startswith("_internal/"))
+                ))
             for zinfo in zf.infolist():
                 name = zinfo.filename.replace("\\", "/")
                 if not name.startswith(info.prefix) or zinfo.is_dir() or name.endswith("/"):
@@ -156,10 +170,16 @@ def stage_update_package(zip_path: str | Path, work_dir: str | Path, info: Updat
                     raise UpdatePackageError(f"更新包路径越界：{relative}") from exc
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with zf.open(zinfo) as source, open(target, "wb") as destination:
-                    shutil.copyfileobj(source, destination, length=1024 * 1024)
-                done += 1
-                if progress is not None:
-                    progress(done, total, relative)
+                    while True:
+                        chunk = source.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        destination.write(chunk)
+                        done += len(chunk)
+                        if progress is not None:
+                            progress(min(done, total), total, relative)
+                if done >= total and progress is not None:
+                    progress(total, total, relative)
         if not (stage / EXE_NAME).is_file():
             raise UpdatePackageError("解压后缺少 LocalFrame.exe。")
         if not (stage / "_internal").is_dir() or not any((stage / "_internal").iterdir()):
@@ -174,91 +194,295 @@ def _ps(value: object) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def build_update_script(stage_dir: Path, target_dir: Path, parent_pid: int,
-                        backup_dir: Path, log_path: Path) -> str:
-    return f"""param([switch]$NoStart)
+_UPDATE_SCRIPT_TEMPLATE = r'''param([switch]$NoStart)
 $ErrorActionPreference = 'Stop'
-$target = {_ps(target_dir)}
-$stage = {_ps(stage_dir)}
+$target = __TARGET__
+$stage = __STAGE__
 $stageRoot = Split-Path -Parent $stage
-$backup = {_ps(backup_dir)}
-$log = {_ps(log_path)}
-$payload = @({', '.join(_ps(name) for name in PAYLOAD_NAMES)})
+$backup = __BACKUP__
+$log = __LOG__
+$progressFile = __PROGRESS__
+$payload = @(__PAYLOAD__)
+$parentPid = __PID__
+$useGui = -not $NoStart
+$script:allowClose = $false
+$script:window = $null
+$script:statusLabel = $null
+$script:bar = $null
+$script:percentLabel = $null
+$script:detailLabel = $null
+$script:closeButton = $null
+$script:brushConverter = $null
 
-function Write-Log([string]$message) {{
-    try {{
+function Write-Log([string]$message) {
+    try {
         $dir = Split-Path -Parent $log
-        if ($dir -and -not (Test-Path -LiteralPath $dir)) {{ New-Item -ItemType Directory -Path $dir -Force | Out-Null }}
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
         Add-Content -LiteralPath $log -Value ("[" + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + "] " + $message) -Encoding UTF8
-    }} catch {{}}
-}}
+    } catch {}
+}
 
-Write-Log "Update started for target=$target (old pid={parent_pid})"
-$deadline = (Get-Date).AddSeconds(120)
-while ((Get-Date) -lt $deadline) {{
-    $proc = Get-Process -Id {parent_pid} -ErrorAction SilentlyContinue
-    if (-not $proc) {{ break }}
+function Set-Stage {
+    param([int]$percent, [string]$status, [string]$detail = '', [string]$tone = '#eef2f8')
+    $percent = [Math]::Max(0, [Math]::Min(100, $percent))
+    try {
+        Set-Content -LiteralPath $progressFile -Value ('{0}|{1}|{2}' -f $percent, $status, $detail) -Encoding UTF8
+    } catch {}
+    Write-Log ('[{0}%] {1} {2}' -f $percent, $status, $detail)
+    if ($useGui -and $script:window) {
+        try {
+            $script:statusLabel.Text = $status
+            $script:statusLabel.Foreground = $script:brushConverter.ConvertFromString($tone)
+            $script:bar.Value = $percent
+            $script:percentLabel.Text = ('{0}%' -f $percent)
+            $script:detailLabel.Text = $detail
+            [void]$script:window.Dispatcher.Invoke([System.Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
+        } catch {}
+    }
+}
+
+function Close-UpdateWindow {
+    if ($useGui -and $script:window) {
+        try {
+            $script:allowClose = $true
+            $script:window.Close()
+        } catch {}
+    }
+}
+
+function Move-WithRetry {
+    param([string]$source, [string]$destination, [int]$attempts = 24)
+    for ($i = 0; $i -lt $attempts; $i++) {
+        try {
+            Move-Item -LiteralPath $source -Destination $destination -Force -ErrorAction Stop
+            return
+        } catch {
+            if ($i -eq ($attempts - 1)) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+}
+
+function Remove-Staging {
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    if ((Split-Path -Leaf $stage) -eq 'payload' -and (Split-Path -Leaf $stageRoot) -like '.localframe-update-*') {
+        Remove-Item -LiteralPath $stageRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Write-Log "Update started for target=$target (old pid=$parentPid)"
+
+if ($useGui) {
+    try {
+        Add-Type -AssemblyName PresentationFramework
+        Add-Type -AssemblyName PresentationCore
+        Add-Type -AssemblyName WindowsBase
+        $script:brushConverter = New-Object System.Windows.Media.BrushConverter
+        $script:window = New-Object System.Windows.Window
+        $script:window.Title = 'LocalFrame 更新'
+        $script:window.Width = 520
+        $script:window.Height = 248
+        $script:window.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen
+        $script:window.ResizeMode = [System.Windows.ResizeMode]::NoResize
+        $script:window.Topmost = $true
+        $script:window.Background = $script:brushConverter.ConvertFromString('#10141c')
+        $script:window.Foreground = $script:brushConverter.ConvertFromString('#eef2f8')
+        $script:window.FontFamily = New-Object System.Windows.Media.FontFamily -ArgumentList 'Microsoft YaHei UI'
+
+        $panel = New-Object System.Windows.Controls.StackPanel
+        $panel.Margin = New-Object System.Windows.Thickness -ArgumentList 28
+        $script:window.Content = $panel
+
+        $title = New-Object System.Windows.Controls.TextBlock
+        $title.Text = '正在更新 LocalFrame'
+        $title.FontSize = 21
+        $title.FontWeight = [System.Windows.FontWeights]::SemiBold
+        $title.Foreground = $script:brushConverter.ConvertFromString('#f2f5fb')
+        $panel.Children.Add($title) | Out-Null
+
+        $script:statusLabel = New-Object System.Windows.Controls.TextBlock
+        $script:statusLabel.Text = '正在准备更新'
+        $script:statusLabel.FontSize = 14
+        $script:statusLabel.Margin = New-Object System.Windows.Thickness -ArgumentList 0,16,0,0
+        $script:statusLabel.Foreground = $script:brushConverter.ConvertFromString('#eef2f8')
+        $panel.Children.Add($script:statusLabel) | Out-Null
+
+        $script:bar = New-Object System.Windows.Controls.ProgressBar
+        $script:bar.Height = 10
+        $script:bar.Minimum = 0
+        $script:bar.Maximum = 100
+        $script:bar.Value = 0
+        $script:bar.Margin = New-Object System.Windows.Thickness -ArgumentList 0,14,0,0
+        $script:bar.Foreground = $script:brushConverter.ConvertFromString('#7484ff')
+        $script:bar.Background = $script:brushConverter.ConvertFromString('#252c3a')
+        $script:bar.BorderThickness = New-Object System.Windows.Thickness -ArgumentList 0
+        $panel.Children.Add($script:bar) | Out-Null
+
+        $script:detailLabel = New-Object System.Windows.Controls.TextBlock
+        $script:detailLabel.Text = ''
+        $script:detailLabel.FontSize = 12
+        $script:detailLabel.Margin = New-Object System.Windows.Thickness -ArgumentList 0,12,0,0
+        $script:detailLabel.Foreground = $script:brushConverter.ConvertFromString('#97a3b6')
+        $script:detailLabel.TextTrimming = 'CharacterEllipsis'
+        $script:detailLabel.TextWrapping = 'NoWrap'
+        $panel.Children.Add($script:detailLabel) | Out-Null
+
+        $script:percentLabel = New-Object System.Windows.Controls.TextBlock
+        $script:percentLabel.Text = '0%'
+        $script:percentLabel.FontSize = 13
+        $script:percentLabel.Margin = New-Object System.Windows.Thickness -ArgumentList 0,8,0,0
+        $script:percentLabel.HorizontalAlignment = 'Right'
+        $script:percentLabel.Foreground = $script:brushConverter.ConvertFromString('#c8d2e4')
+        $panel.Children.Add($script:percentLabel) | Out-Null
+
+        $script:closeButton = New-Object System.Windows.Controls.Button
+        $script:closeButton.Content = '关闭'
+        $script:closeButton.HorizontalAlignment = 'Right'
+        $script:closeButton.Margin = New-Object System.Windows.Thickness -ArgumentList 0,14,0,0
+        $script:closeButton.Padding = New-Object System.Windows.Thickness -ArgumentList 20,7,20,7
+        $script:closeButton.Visibility = [System.Windows.Visibility]::Collapsed
+        $script:closeButton.Background = $script:brushConverter.ConvertFromString('#7484ff')
+        $script:closeButton.Foreground = $script:brushConverter.ConvertFromString('#ffffff')
+        $script:closeButton.BorderThickness = New-Object System.Windows.Thickness -ArgumentList 0
+        $script:closeButton.Add_Click({
+            $script:allowClose = $true
+            if ($script:window) { $script:window.Close() }
+        })
+        $panel.Children.Add($script:closeButton) | Out-Null
+
+        $script:window.Add_Closing({
+            param($sender, $args)
+            if (-not $script:allowClose) { $args.Cancel = $true }
+        })
+        $script:window.Show()
+        $script:window.Activate() | Out-Null
+        [void]$script:window.Dispatcher.Invoke([System.Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
+    } catch {
+        Write-Log ('Progress GUI unavailable: ' + $_.Exception.Message)
+        $useGui = $false
+        $script:window = $null
+    }
+}
+
+Set-Stage 5 '正在准备更新' '等待当前 LocalFrame 窗口关闭…'
+$waitStart = Get-Date
+$lastWaitPct = -1
+while (((Get-Date) - $waitStart).TotalSeconds -lt 60) {
+    $proc = Get-Process -Id $parentPid -ErrorAction SilentlyContinue
+    if (-not $proc) { break }
+    $pct = [int][Math]::Min(16, 6 + ((Get-Date) - $waitStart).TotalSeconds * 1.2)
+    if ($pct -ne $lastWaitPct) {
+        Set-Stage $pct '等待 LocalFrame 关闭' '当前窗口退出后会自动替换程序文件'
+        $lastWaitPct = $pct
+    }
     Start-Sleep -Milliseconds 200
-}}
-Start-Sleep -Milliseconds 300
+}
+if (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) {
+    Write-Log 'Parent process did not exit in time'
+    Set-Stage 100 '无法开始更新' '等待当前 LocalFrame 退出超时，请关闭软件后重试。' '#ff9b9b'
+    if ($useGui -and $script:window) {
+        $script:closeButton.Visibility = [System.Windows.Visibility]::Visible
+        while ($script:window.IsVisible) { Start-Sleep -Milliseconds 100 }
+    }
+    exit 1
+}
+$parentGone = $true
+Start-Sleep -Milliseconds 350
 
-foreach ($name in $payload) {{
-    if (-not (Test-Path -LiteralPath (Join-Path $stage $name))) {{
-        Write-Log "Missing staged payload: $name"
-        if (-not $NoStart -and (Test-Path -LiteralPath (Join-Path $target 'LocalFrame.exe'))) {{
-            Start-Process -FilePath (Join-Path $target 'LocalFrame.exe') -WorkingDirectory $target | Out-Null
-        }}
-        exit 2
-    }}
-}}
-
-if (Test-Path -LiteralPath $backup) {{ Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue }}
-New-Item -ItemType Directory -Path $backup -Force | Out-Null
 $movedOld = @()
 $movedNew = @()
-try {{
-    foreach ($name in $payload) {{
-        $current = Join-Path $target $name
-        if (Test-Path -LiteralPath $current) {{
-            Move-Item -LiteralPath $current -Destination (Join-Path $backup $name) -Force
-            $movedOld += $name
-        }}
-    }}
-    foreach ($name in $payload) {{
-        Move-Item -LiteralPath (Join-Path $stage $name) -Destination (Join-Path $target $name) -Force
-        $movedNew += $name
-    }}
-    if (-not $NoStart) {{
-        $started = Start-Process -FilePath (Join-Path $target 'LocalFrame.exe') -WorkingDirectory $target -PassThru
-        Write-Log ("Restarted LocalFrame pid=" + $started.Id)
-    }}
-    Write-Log "Payload replaced successfully"
-}}
-catch {{
-    Write-Log ("Update failed: " + $_.Exception.Message)
-    foreach ($name in $movedNew) {{
-        $installed = Join-Path $target $name
-        if (Test-Path -LiteralPath $installed) {{ Remove-Item -LiteralPath $installed -Recurse -Force -ErrorAction SilentlyContinue }}
-    }}
-    foreach ($name in $movedOld) {{
-        $saved = Join-Path $backup $name
-        if (Test-Path -LiteralPath $saved) {{ Move-Item -LiteralPath $saved -Destination (Join-Path $target $name) -Force -ErrorAction SilentlyContinue }}
-    }}
-    if (-not $NoStart -and (Test-Path -LiteralPath (Join-Path $target 'LocalFrame.exe'))) {{
-        Start-Process -FilePath (Join-Path $target 'LocalFrame.exe') -WorkingDirectory $target | Out-Null
-    }}
-    Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-    if ((Split-Path -Leaf $stage) -eq 'payload') {{ Remove-Item -LiteralPath $stageRoot -Recurse -Force -ErrorAction SilentlyContinue }}
-    exit 1
-}}
+try {
+    Set-Stage 20 '正在校验更新文件' '确认新版程序文件完整…'
+    foreach ($name in $payload) {
+        if (-not (Test-Path -LiteralPath (Join-Path $stage $name))) {
+            throw "更新包中缺少程序文件：$name"
+        }
+    }
 
-Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-if ((Split-Path -Leaf $stage) -eq 'payload') {{ Remove-Item -LiteralPath $stageRoot -Recurse -Force -ErrorAction SilentlyContinue }}
-Write-Log "Update finished"
-exit 0
-"""
+    if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue }
+    New-Item -ItemType Directory -Path $backup -Force | Out-Null
+
+    Set-Stage 30 '正在备份当前版本' '保留旧版程序以便失败时自动回滚…'
+    foreach ($name in $payload) {
+        $current = Join-Path $target $name
+        if (Test-Path -LiteralPath $current) {
+            Move-WithRetry $current (Join-Path $backup $name)
+            $movedOld += $name
+        }
+    }
+
+    Set-Stage 52 '正在安装新版本' '替换 LocalFrame.exe 与 _internal…'
+    foreach ($name in $payload) {
+        Move-WithRetry (Join-Path $stage $name) (Join-Path $target $name)
+        $movedNew += $name
+    }
+
+    if (-not $NoStart) {
+        Set-Stage 88 '正在重启 LocalFrame' '新版本正在启动…'
+        $started = Start-Process -FilePath (Join-Path $target 'LocalFrame.exe') -WorkingDirectory $target -PassThru
+        Write-Log ('Restarted LocalFrame pid=' + $started.Id)
+    }
+
+    Set-Stage 100 '更新完成' 'LocalFrame 已重新启动，正在关闭更新窗口…' '#8ee6b0'
+    Start-Sleep -Milliseconds 1100
+    Write-Log 'Payload replaced successfully'
+    Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Staging
+    Write-Log 'Update finished'
+    Close-UpdateWindow
+    exit 0
+}
+catch {
+    $reason = $_.Exception.Message
+    Write-Log ('Update failed: ' + $reason)
+    foreach ($name in $movedNew) {
+        $installed = Join-Path $target $name
+        if (Test-Path -LiteralPath $installed) { Remove-Item -LiteralPath $installed -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    foreach ($name in $movedOld) {
+        $saved = Join-Path $backup $name
+        if (Test-Path -LiteralPath $saved) { Move-Item -LiteralPath $saved -Destination (Join-Path $target $name) -Force -ErrorAction SilentlyContinue }
+    }
+    if (-not $NoStart -and $parentGone -and (Test-Path -LiteralPath (Join-Path $target 'LocalFrame.exe'))) {
+        try {
+            Start-Process -FilePath (Join-Path $target 'LocalFrame.exe') -WorkingDirectory $target | Out-Null
+            Write-Log 'Restarted previous LocalFrame after rollback'
+        } catch {
+            Write-Log ('Could not restart previous LocalFrame: ' + $_.Exception.Message)
+        }
+    }
+    Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Staging
+    Set-Stage 100 '更新失败' ('已恢复原版本。' + $reason) '#ff9b9b'
+    if ($useGui -and $script:window) {
+        try { $script:closeButton.Visibility = [System.Windows.Visibility]::Visible } catch {}
+        while ($script:window.IsVisible) { Start-Sleep -Milliseconds 100 }
+    } else {
+        Start-Sleep -Milliseconds 300
+    }
+    if ($reason.StartsWith('更新包中缺少程序文件')) { exit 2 }
+    exit 1
+}
+'''
+
+
+def build_update_script(stage_dir: Path, target_dir: Path, parent_pid: int,
+                        backup_dir: Path, log_path: Path,
+                        progress_path: Path | None = None) -> str:
+    progress = Path(progress_path) if progress_path is not None else Path(log_path).with_suffix(".progress")
+    script = _UPDATE_SCRIPT_TEMPLATE
+    replacements = {
+        "__TARGET__": _ps(target_dir),
+        "__STAGE__": _ps(stage_dir),
+        "__BACKUP__": _ps(backup_dir),
+        "__LOG__": _ps(log_path),
+        "__PROGRESS__": _ps(progress),
+        "__PAYLOAD__": ", ".join(_ps(name) for name in PAYLOAD_NAMES),
+        "__PID__": str(int(parent_pid)),
+    }
+    for marker, value in replacements.items():
+        script = script.replace(marker, value)
+    return script
 
 
 def launch_update_helper(staged: StagedUpdate, target_dir: str | Path, parent_pid: int | None = None) -> UpdatePlan:
@@ -273,21 +497,24 @@ def launch_update_helper(staged: StagedUpdate, target_dir: str | Path, parent_pi
     temp_root.mkdir(parents=True, exist_ok=True)
     script_path = temp_root / f"apply-update-{stamp}-{pid}.ps1"
     log_path = temp_root / f"apply-update-{stamp}-{pid}.log"
+    progress_path = temp_root / f"apply-update-{stamp}-{pid}.progress"
     backup_dir = target / f".localframe-update-backup-{stamp}-{pid}"
-    script = build_update_script(staged.stage_dir, target, pid, backup_dir, log_path)
+    script = build_update_script(staged.stage_dir, target, pid, backup_dir, log_path, progress_path)
     script_path.write_text(script, encoding="utf-8-sig")
     powershell = shutil.which("powershell.exe") or r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
     if not Path(powershell).is_file():
         raise OSError("找不到 Windows PowerShell，无法启动更新。")
-    creationflags = (getattr(subprocess, "DETACHED_PROCESS", 0)
-                     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    # DETACHED_PROCESS makes Windows PowerShell exit immediately without running
+    # the script on some Windows 10/11 builds; CREATE_NO_WINDOW hides the
+    # console while keeping the WPF progress window visible.
+    creationflags = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                      | getattr(subprocess, "CREATE_NO_WINDOW", 0))
     subprocess.Popen(
-        [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-         "-WindowStyle", "Hidden", "-File", str(script_path)],
+        [powershell, "-Sta", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+         "-File", str(script_path)],
         cwd=str(temp_root),
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         creationflags=creationflags,
         close_fds=True,
     )
-    return UpdatePlan(script_path, log_path, backup_dir)
+    return UpdatePlan(script_path, log_path, backup_dir, progress_path)

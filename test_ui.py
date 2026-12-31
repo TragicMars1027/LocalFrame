@@ -560,6 +560,11 @@ class LocalFrameUITests(unittest.TestCase):
                 patch.object(main.updater, 'launch_update_helper', side_effect=lambda *a, **k: calls.append(a)), \
                 patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.Yes):
             self.assertTrue(self.window.start_update_from_zip(package))
+            dialog = self.window._update_progress
+            self.assertIsInstance(dialog, main.UpdateProgressDialog)
+            self.pump_until(lambda: bool(calls), 5)
+            self.pump_until(lambda: self.window._update_progress is None, 3)
+        self.assertEqual(dialog.progress.value(), 100)
         self.assertEqual(len(calls), 1)
         staged, called_target, pid = calls[0]
         self.assertTrue(staged.stage_dir.is_dir())

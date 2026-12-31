@@ -32,7 +32,7 @@ except ImportError as exc:
     raise SystemExit('缺少 PySide6。请安装 requirements.txt 后重试。') from exc
 
 UI_TOKENS = {"size_icon": 16, "size_control": 38, "space_1": 4, "space_2": 8, "space_3": 12, "space_4": 14, "space_5": 18, "space_6": 24, "radius_small": 10, "radius_medium": 14, "radius_large": 22, "sidebar_pad": 16, "section_gap": 14}
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 APP_AUTHOR = "TragicMars"
 APP_LICENSE = "GPL-3.0"
 APP_REPOSITORY = "https://github.com/TragicMars1027/LocalFrame"
@@ -647,6 +647,143 @@ class AboutDialog(QDialog):
             "<p><b>第三方组件：</b>PySide6、Pillow、NumPy、OpenCV、ONNX Runtime，"
             "许可说明见 <code>models/licenses/</code>。</p>"
         )
+
+
+class UpdateProgressDialog(QDialog):
+    """Modal update progress window shown while staging and restarting."""
+
+    def __init__(self, host, version_line="", package_name=""):
+        super().__init__(host)
+        self.host = host
+        self.en = host.language == "en"
+        self._can_close = False
+        self.setWindowTitle("Updating LocalFrame" if self.en else "正在更新 LocalFrame")
+        self.setMinimumWidth(520)
+        self.setModal(True)
+        self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(26, 22, 26, 18)
+        layout.setSpacing(10)
+
+        title = QLabel("Updating LocalFrame" if self.en else "正在更新 LocalFrame")
+        title.setObjectName("title")
+        layout.addWidget(title)
+
+        subtitle_text = f"LocalFrame {version_line} · {package_name}" if package_name else f"LocalFrame {version_line}"
+        subtitle = QLabel(subtitle_text)
+        subtitle.setObjectName("muted")
+        layout.addWidget(subtitle)
+
+        self.status_label = QLabel("Preparing update…" if self.en else "正在准备更新…")
+        self.status_label.setObjectName("section")
+        layout.addWidget(self.status_label)
+
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(10)
+        layout.addWidget(self.progress)
+
+        detail_row = QHBoxLayout()
+        detail_row.setContentsMargins(0, 0, 0, 0)
+        detail_row.setSpacing(10)
+        self.detail_label = QLabel("")
+        self.detail_label.setObjectName("muted")
+        self.detail_label.setWordWrap(False)
+        detail_row.addWidget(self.detail_label, 1)
+        self.percent_label = QLabel("0%")
+        self.percent_label.setObjectName("muted")
+        self.percent_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        detail_row.addWidget(self.percent_label)
+        layout.addLayout(detail_row)
+
+        self.close_button = QPushButton("Close" if self.en else "关闭")
+        self.close_button.setObjectName("primary")
+        self.close_button.setMinimumWidth(96)
+        button_row = QHBoxLayout()
+        button_row.addStretch()
+        button_row.addWidget(self.close_button)
+        layout.addLayout(button_row)
+        self.close_button.hide()
+        self.close_button.clicked.connect(self._user_close)
+
+    def _short_detail(self, detail, limit=64):
+        text = str(detail or "")
+        return text if len(text) <= limit else "…" + text[-limit:]
+
+    def set_progress(self, percent, status, detail=""):
+        value = max(0, min(100, int(percent)))
+        self.progress.setValue(value)
+        self.percent_label.setText(f"{value}%")
+        self.status_label.setText(str(status))
+        self.detail_label.setText(self._short_detail(detail))
+        self.detail_label.setToolTip(str(detail))
+        QApplication.processEvents()
+
+    def set_failed(self, message):
+        self._can_close = True
+        self.setWindowTitle("Update failed" if self.en else "更新失败")
+        self.status_label.setText("Update failed" if self.en else "更新失败")
+        self.status_label.setStyleSheet("color: #ff8f8f;")
+        self.detail_label.setText(self._short_detail(message, 120))
+        self.detail_label.setToolTip(str(message))
+        self.percent_label.setText("")
+        self.close_button.show()
+
+    def finish(self):
+        self._can_close = True
+        self.accept()
+
+    def _user_close(self):
+        self._can_close = True
+        self.reject()
+
+    def closeEvent(self, event):
+        if not self._can_close:
+            event.ignore()
+            return
+        super().closeEvent(event)
+
+
+class UpdateStageWorker(QThread):
+    """Extract and validate the update payload off the UI thread."""
+
+    progress = Signal(int, int, str)
+    ready = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, zip_path, work_dir, info, target_dir, parent_pid, parent=None):
+        super().__init__(parent)
+        self.zip_path = Path(zip_path)
+        self.work_dir = Path(work_dir)
+        self.info = info
+        self.target_dir = Path(target_dir)
+        self.parent_pid = int(parent_pid)
+
+    def run(self):
+        import shutil
+        import time
+        last_emit = [0.0]
+
+        def report(done, total, relative):
+            now = time.monotonic()
+            if done >= total or now - last_emit[0] >= 0.04:
+                last_emit[0] = now
+                self.progress.emit(done, total, relative)
+
+        try:
+            staged = updater.stage_update_package(
+                self.zip_path, self.work_dir, self.info, progress=report)
+            try:
+                plan = updater.launch_update_helper(
+                    staged, self.target_dir, self.parent_pid)
+            except Exception:
+                shutil.rmtree(staged.work_dir, ignore_errors=True)
+                raise
+            self.ready.emit(plan)
+        except Exception as exc:
+            self.failed.emit(str(exc))
 
 
 class SettingsDialog(QDialog):
@@ -2492,6 +2629,8 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if app is not None: app.installEventFilter(self)
         self._updating = False
+        self._update_progress = None
+        self._update_worker = None
         self.statusBar().hide()
         self.toast = ToastStack(self.central, getattr(self, "film_area", None))
         self._status_bar.messageRequested.connect(self._show_status_toast)
@@ -4338,6 +4477,8 @@ class MainWindow(QMainWindow):
         if path is None: event.ignore(); return
         event.acceptProposedAction(); self.start_update_from_zip(path)
     def start_update_from_zip(self, path):
+        if getattr(self, '_update_progress', None) is not None:
+            return False
         try:
             info = updater.inspect_update_package(path)
         except updater.UpdatePackageError as exc:
@@ -4347,30 +4488,81 @@ class MainWindow(QMainWindow):
         target = updater.application_dir()
         if not (target / updater.EXE_NAME).is_file():
             QMessageBox.warning(self, '无法更新', '找不到当前 LocalFrame.exe。'); return False
-        version_line = f'v{info.version}' if info.version and info.version != '未知版本' else '新版本'
-        answer = QMessageBox.question(
-            self, '确认更新',
-            f'检测到 LocalFrame {version_line}（签名：{info.author}）。\n\n'
-            '将只替换程序文件，LocalFrameData 中的设置、索引和人脸数据以及照片都不会被改动。\n'
-            '更新完成后应用会自动重启。\n\n现在更新吗？')
+        en = self.language == 'en'
+        version_line = f'v{info.version}' if info.version and info.version != '未知版本' else ('new version' if en else '新版本')
+        if en:
+            prompt = (f'LocalFrame {version_line} detected (signed by {info.author}).\n\n'
+                      'Only application files will be replaced. Settings, indexes, face data in LocalFrameData '
+                      'and your photos will not be changed.\nThe application will restart automatically after updating.'
+                      '\n\nUpdate now?')
+        else:
+            prompt = (f'检测到 LocalFrame {version_line}（签名：{info.author}）。\n\n'
+                      '将只替换程序文件，LocalFrameData 中的设置、索引和人脸数据以及照片都不会被改动。\n'
+                      '更新完成后应用会自动重启。\n\n现在更新吗？')
+        answer = QMessageBox.question(self, 'Confirm update' if en else '确认更新', prompt)
         if answer != QMessageBox.StandardButton.Yes: return False
         import time
         work = target / f'.localframe-update-{int(time.time())}-{os.getpid()}'
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            staged = updater.stage_update_package(path, work, info)
-        except Exception as exc:
-            QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, '更新失败', f'无法解压更新包：{exc}'); return False
-        QApplication.restoreOverrideCursor()
-        try:
-            updater.launch_update_helper(staged, target, os.getpid())
-        except Exception as exc:
-            QMessageBox.warning(self, '更新失败', f'无法启动更新程序：{exc}'); return False
-        self._updating = True
-        self.show_toast('更新包已准备，正在重启应用完成更新…', 3000)
-        QTimer.singleShot(500, self.close)
+        dialog = UpdateProgressDialog(self, version_line, Path(path).name)
+        self._update_progress = dialog
+        worker = UpdateStageWorker(path, work, info, target, os.getpid(), self)
+        self._update_worker = worker
+        worker.progress.connect(self._on_update_progress)
+        worker.ready.connect(self._on_update_ready)
+        worker.failed.connect(self._on_update_failed)
+        dialog.finished.connect(lambda _code, d=dialog: self._clear_update_progress(d))
+        dialog.set_progress(0, '正在准备更新…' if not en else 'Preparing update…',
+                            '正在读取更新包' if not en else 'Reading update package')
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        worker.start()
         return True
+
+    def _clear_update_progress(self, dialog):
+        if getattr(self, '_update_progress', None) is dialog:
+            self._update_progress = None
+            self._update_worker = None
+
+    def _on_update_progress(self, done, total, relative):
+        dialog = getattr(self, '_update_progress', None)
+        if dialog is None:
+            return
+        en = self.language == 'en'
+        ratio = max(0.0, min(1.0, done / max(1, total)))
+        percent = min(90, 2 + int(ratio * 88))
+        detail = f'{format_bytes(done)} / {format_bytes(total)}  {relative}'
+        dialog.set_progress(percent, 'Extracting update files…' if en else '正在解压更新文件…', detail)
+
+    def _on_update_ready(self, _plan):
+        dialog = getattr(self, '_update_progress', None)
+        if dialog is None:
+            return
+        en = self.language == 'en'
+        dialog.set_progress(96, 'Starting update helper…' if en else '正在启动更新程序…',
+                            'The window will close and LocalFrame will restart automatically.' if en
+                            else '即将关闭当前窗口并自动重启 LocalFrame，请稍候…')
+        QTimer.singleShot(700, self._finish_update_restart)
+
+    def _finish_update_restart(self):
+        dialog = getattr(self, '_update_progress', None)
+        if dialog is not None:
+            en = self.language == 'en'
+            dialog.set_progress(100, 'Update ready, restarting…' if en else '更新准备完成，正在重启…',
+                                'LocalFrame will reopen in a moment.' if en else '新版本即将重新打开。')
+            self._update_progress = None
+            dialog.finish()
+        self._update_worker = None
+        self._updating = True
+        self.close()
+
+    def _on_update_failed(self, message):
+        dialog = getattr(self, '_update_progress', None)
+        if dialog is None:
+            QMessageBox.warning(self, '更新失败', message)
+            return
+        dialog.set_failed(message)
+
     def eventFilter(self, obj, event):
         if event.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
             mime = getattr(event, 'mimeData', lambda: None)()

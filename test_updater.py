@@ -32,7 +32,14 @@ class UpdaterTests(unittest.TestCase):
         info = updater.inspect_update_package(package)
         self.assertEqual(info.version, "1.0.1")
         self.assertEqual(info.author, "TragicMars")
-        staged = updater.stage_update_package(package, self.base / "stage")
+        self.assertGreater(info.payload_bytes, 0)
+        events = []
+        staged = updater.stage_update_package(
+            package, self.base / "stage",
+            progress=lambda done, total, relative: events.append((done, total, relative)))
+        self.assertTrue(events)
+        self.assertEqual(events[-1][0], events[-1][1])
+        self.assertEqual(events[-1][0], info.payload_bytes)
         self.assertTrue((staged.stage_dir / "LocalFrame.exe").is_file())
         self.assertEqual((staged.stage_dir / "_internal" / "runtime.txt").read_bytes(), b"new-runtime")
         self.assertFalse((staged.stage_dir / "LocalFrameData").exists())
@@ -93,6 +100,32 @@ class UpdaterTests(unittest.TestCase):
         self.assertFalse(backup.exists())
         self.assertFalse(work.exists())
         self.assertIn("Update finished", log.read_text(encoding="utf-8-sig"))
+        progress = log.with_suffix(".progress")
+        self.assertTrue(progress.exists())
+        self.assertIn("100|更新完成", progress.read_text(encoding="utf-8-sig"))
+
+    @unittest.skipUnless(os.name == "nt", "PowerShell helper runs on Windows")
+    def test_launch_helper_keeps_powershell_running_without_console(self):
+        from unittest.mock import patch
+
+        target = self.base / "app"
+        (target / "_internal").mkdir(parents=True)
+        (target / "LocalFrame.exe").write_bytes(b"old-exe")
+        stage = self.base / "work" / "payload"
+        (stage / "_internal").mkdir(parents=True)
+        (stage / "LocalFrame.exe").write_bytes(b"new-exe")
+        info = updater.UpdateInfo(self.base / "update.zip", "", "1.0.2", "TragicMars", 2)
+        staged = updater.StagedUpdate(stage, self.base / "work", info)
+        with patch.object(updater.subprocess, "Popen") as popen:
+            plan = updater.launch_update_helper(staged, target, 12345)
+        popen.assert_called_once()
+        args = popen.call_args.args[0]
+        flags = popen.call_args.kwargs["creationflags"]
+        self.assertIn("-Sta", args)
+        self.assertNotIn("-WindowStyle", args)
+        self.assertFalse(flags & getattr(subprocess, "DETACHED_PROCESS", 0))
+        self.assertTrue(flags & getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.assertTrue(plan.progress_path and plan.progress_path.parent.exists())
 
     @unittest.skipUnless(os.name == "nt", "PowerShell helper runs on Windows")
     def test_helper_missing_payload_leaves_existing_install_alone(self):
