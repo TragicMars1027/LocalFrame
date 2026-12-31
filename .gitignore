@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# LocalFrame runtime data and per-photo sidecars
+LocalFrameData/
+.localframe/
+*.xmp
+
+# Build outputs and local packaging
+build*/
+dist*/
+installer-output*/
+*.exe
+*.zip
+*.7z
+*.log
+
+# Local notes / scratch
+.out/
+.memsearch/
+备份/
+nul
+
+# Model weights are downloaded separately (see models/README.md).
+# Keep models/licenses tracked.
+models/*.onnx
+models/*.pth
+models/*.bin
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
