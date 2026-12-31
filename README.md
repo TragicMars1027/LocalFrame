@@ -2,28 +2,50 @@
 
 LocalFrame 是一个 Windows 本地摄影选片与归档工具，使用 PySide6 构建。它专注于在本地浏览大量照片、快速评级筛选、按人物分组整理照片；选片和标记阶段不联网、不修改原图，归档移动由你手动触发。
 
+**当前版本：`1.0.1`　作者签名：`TragicMars`**
+
+## 下载
+
+前往 [GitHub Releases](https://github.com/TragicMars1027/LocalFrame/releases/latest) 下载 Windows 便携版：
+
+- `LocalFrame-1.0.1-Portable-Models.zip`：包含 `LocalFrame.exe`、`_internal/`（含两个离线模型）和 `LICENSE`
+- 解压后双击 `LocalFrame.exe` 即可运行，无需安装
+- 首次运行会在软件根目录创建 `LocalFrameData` 文件夹保存设置、索引和人脸数据
+
+> Windows 可能提示“未知发布者”或 SmartScreen 警告，这是因为程序暂未进行商业代码签名。确认文件来自本仓库 Releases 后选择“仍要运行”即可。
+
+## 界面截图
+
+### 主界面
+
+![LocalFrame 主界面](assets/screenshot-main.png)
+
+### 人物分组
+
+![LocalFrame 人物分组](assets/screenshot-people.png)
+
+### 归档文件夹
+
+![LocalFrame 归档文件夹](assets/screenshot-archive-folders.png)
+
+### 拖拽更新
+
+![LocalFrame 拖拽更新](assets/screenshot-update.png)
+
+### 筛选与格式切换
+
+![LocalFrame 筛选与格式切换](assets/screenshot-filter.png)
 
 ## 功能
 
 - **本地选片灯箱**：大图预览、胶片栏、星级与旗标、快捷键盘操作、适应/填充切换。
 - **文件夹树与递归筛选**：选择任意文件夹时显示该文件夹及所有子文件夹内的照片；支持搜索、星级和旗标筛选。
-<img width="1920" height="1056" alt="20261231234049_25_2" src="https://github.com/user-attachments/assets/a69e9201-7b0a-41a6-858a-45472d8d356c" />
-
 - **多格式合卡**：同目录同主文件名（忽略大小写）的 RAW/JPG/PSD 等视为一张卡片，可在格式间切换，双击按照系统默认应用打开。
-- <img width="362" height="212" alt="20261231233753_24_2" src="https://github.com/user-attachments/assets/b4c570d7-343f-4a55-a8d7-74f15fffb320" />
-
-- **标记与归档**：SQLite 素材索引 + XMP 边车；支持人物归档到文件夹。
-- <img width="1017" height="627" alt="20261231234556_26_2" src="https://github.com/user-attachments/assets/b22b311b-c801-47b5-a0e5-22b9642b1168" />
-
+- **标记与归档**：SQLite 素材索引 + XMP 边车；支持同目录格式归档、文件名冲突处理与人物归档到文件夹。
 - **本地人脸分组**：SCRFD 人脸检测 + ArcFace 512 维特征，支持手动框选命名、按人物锁定/重新扫描/清除、跨图匹配和人物组归档。
-- <img width="1920" height="1056" alt="20261231234856_27_2" src="https://github.com/user-attachments/assets/3dfaf9d0-7593-4394-811b-70e55934fca3" />
-
 - **数据集中存放**：运行时设置、素材索引、人脸库都保存在软件根目录的 `LocalFrameData` 文件夹。
 - **拖拽更新**：将新版更新包 `.zip` 拖入窗口，仅替换程序目录并保留 `LocalFrameData` 和照片，失败可回滚。
-<img width="559" height="299" alt="20261231235317_29_2" src="https://github.com/user-attachments/assets/9b46d5a8-532f-4372-8bdd-1980edb1ffc5" />
-
-
-当前版本：`1.0.1`　作者签名：`TragicMars`
+- **关于与许可证**：设置页可查看 GPL-3.0 代码许可证、模型许可和隐私说明。
 
 ## 系统要求
 
@@ -55,6 +77,10 @@ LocalFrameData/
 
 可通过环境变量 `LOCALFRAME_DATA_DIR` 覆盖数据目录。照片文件本身和相邻的 `.xmp` 边车仍位于原始素材目录。
 
+## 隐私说明
+
+LocalFrame 离线运行，不收集、不上传照片、缩略图、人脸特征或使用数据，也不包含遥测、账号或自动联网更新逻辑。人脸特征和索引只保存在本机的 `LocalFrameData\faces` 文件夹中；详细说明见 [`PRIVACY.md`](PRIVACY.md)。
+
 ## 构建便携版
 
 准备好两个模型文件后，在仓库根目录运行：
@@ -63,17 +89,18 @@ LocalFrameData/
 .\build_portable.bat
 ```
 
-输出目录：`dist-1.0.1\LocalFrame\`。需要安装 `requirements.txt` 中的构建依赖。
+输出目录：`dist-1.0.1\LocalFrame\`，其中包含 `LocalFrame.exe`、`_internal/` 和 `LICENSE`。需要安装 `requirements.txt` 中的构建依赖。
 
 更新包 ZIP 的根目录（或单层文件夹内）应包含：
 
 ```text
 LocalFrame.exe
 _internal/
+LICENSE
 update.json
 ```
 
-把 ZIP 拖到 LocalFrame 窗口即可触发更新校验和重启替换。
+其中 `update.json` 为可选。把 ZIP 拖到 LocalFrame 窗口即可触发更新校验和重启替换。
 
 ## 测试
 
@@ -95,7 +122,8 @@ film_widgets.py          胶片栏控件
 motion.py                界面动效
 updater.py               ZIP 更新校验、替换与回滚
 models/licenses/         模型与第三方许可证
-assets/                  应用图标
+assets/                  应用图标与界面截图
+.github/ISSUE_TEMPLATE/  Issue 模板
 test_*.py                回归测试
 ```
 
@@ -103,5 +131,9 @@ test_*.py                回归测试
 
 - 本仓库代码采用 **GNU General Public License v3.0**（GPL-3.0），完整条款见 [`LICENSE`](LICENSE)。
 - InsightFace 代码为 MIT。
-- `buffalo_l` 模型权重（`det_10g.onnx`、`w600k_r50.onnx`）按其上游说明仅供非商业研究用途；本仓库不提交模型权重，需要自行下载。
+- `buffalo_l` 模型权重（`det_10g.onnx`、`w600k_r50.onnx`）按其上游说明仅供非商业研究用途；本仓库不提交模型权重，预编译便携版在 Releases 页面随包提供。
 - 模型与第三方许可的详细说明见 [`models/README.md`](models/README.md) 和 [`models/licenses/THIRD_PARTY_NOTICES.md`](models/licenses/THIRD_PARTY_NOTICES.md)。
+
+## 更新记录
+
+见 [`CHANGELOG.md`](CHANGELOG.md)。

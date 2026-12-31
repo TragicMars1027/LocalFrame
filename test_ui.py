@@ -517,6 +517,15 @@ class LocalFrameUITests(unittest.TestCase):
         dialog = main.SettingsDialog(self.window)
         self.assertEqual(dialog.version_value.text(), f"v{main.APP_VERSION}")
         self.assertEqual(dialog.author_value.text(), main.APP_AUTHOR)
+        self.assertEqual(dialog.license_value.text(), main.APP_LICENSE)
+        body = main.AboutDialog._body(False)
+        for term in ("GPL-3.0", "det_10g.onnx", "w600k_r50.onnx", "LocalFrameData", "非商业研究"):
+            self.assertIn(term, body)
+        about = main.AboutDialog(self.window)
+        self.assertEqual(about.windowTitle(), "关于 LocalFrame")
+        with patch.object(main.AboutDialog, "exec", return_value=0) as showed:
+            dialog.about_button.click()
+            self.assertTrue(showed.called)
 
     def test_drop_update_zip_event_routes_to_update_handler(self):
         from PySide6.QtCore import QMimeData, QUrl, QPointF

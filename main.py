@@ -34,6 +34,8 @@ except ImportError as exc:
 UI_TOKENS = {"size_icon": 16, "size_control": 38, "space_1": 4, "space_2": 8, "space_3": 12, "space_4": 14, "space_5": 18, "space_6": 24, "radius_small": 10, "radius_medium": 14, "radius_large": 22, "sidebar_pad": 16, "section_gap": 14}
 APP_VERSION = "1.0.1"
 APP_AUTHOR = "TragicMars"
+APP_LICENSE = "GPL-3.0"
+APP_REPOSITORY = "https://github.com/TragicMars1027/LocalFrame"
 
 def adjusted_accent_color(base_color, hue_offset, saturation, lightness):
     color = QColor(base_color)
@@ -586,6 +588,67 @@ def build_style(dark=False, accent="#586fe8", glass=55):
 # Native Qt states handle feedback without event-driven widget repolishing.
 GlowButton = QPushButton
 
+class AboutDialog(QDialog):
+    """Application, license, model and privacy information."""
+
+    def __init__(self, host):
+        super().__init__(host)
+        self.host = host
+        en = host.language == "en"
+        self.setWindowTitle("About LocalFrame" if en else "关于 LocalFrame")
+        self.setMinimumWidth(540)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 20, 24, 16)
+        layout.setSpacing(14)
+        title = QLabel(f"LocalFrame v{APP_VERSION}")
+        title.setObjectName("title")
+        layout.addWidget(title)
+        about_body = QLabel(self._body(en))
+        about_body.setObjectName("muted")
+        about_body.setWordWrap(True)
+        about_body.setTextFormat(Qt.TextFormat.RichText)
+        about_body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.LinksAccessibleByMouse)
+        about_body.setOpenExternalLinks(True)
+        layout.addWidget(about_body)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        close_button = buttons.button(QDialogButtonBox.StandardButton.Close)
+        close_button.setText("Close" if en else "关闭")
+        layout.addWidget(buttons)
+
+    @staticmethod
+    def _body(en):
+        if en:
+            return (
+                f"<p><b>Author:</b> {APP_AUTHOR}</p>"
+                f"<p><b>Code license:</b> GNU General Public License v3.0 ({APP_LICENSE}). "
+                f"See the <code>LICENSE</code> file in the application folder for the full terms. "
+                f"Source code: <a href='{APP_REPOSITORY}'>{APP_REPOSITORY}</a></p>"
+                "<p><b>Face models:</b> InsightFace <code>buffalo_l</code>, provided for non-commercial research use only "
+                "(see <code>models/licenses/</code>):<br>"
+                "• <code>det_10g.onnx</code> — SCRFD-10G face detection<br>"
+                "• <code>w600k_r50.onnx</code> — ArcFace ResNet50 face embedding</p>"
+                "<p><b>Privacy:</b> LocalFrame runs offline and never uploads photos or face data. "
+                "Face embeddings and indexes are stored only in the local <code>LocalFrameData</code> folder.</p>"
+                "<p><b>Third-party components:</b> PySide6, Pillow, NumPy, OpenCV and ONNX Runtime. "
+                "Their notices are included under <code>models/licenses/</code>.</p>"
+            )
+        return (
+            f"<p><b>作者：</b>{APP_AUTHOR}</p>"
+            f"<p><b>代码许可证：</b>GNU General Public License v3.0（{APP_LICENSE}）。"
+            f"完整条款见软件根目录的 <code>LICENSE</code> 文件。"
+            f"源码仓库：<a href='{APP_REPOSITORY}'>{APP_REPOSITORY}</a></p>"
+            "<p><b>人脸模型：</b>来自 InsightFace <code>buffalo_l</code>，仅供非商业研究用途"
+            "（详见 <code>models/licenses/</code>）：<br>"
+            "• <code>det_10g.onnx</code> — SCRFD-10G 人脸检测<br>"
+            "• <code>w600k_r50.onnx</code> — ArcFace ResNet50 人脸特征提取</p>"
+            "<p><b>隐私说明：</b>LocalFrame 离线运行，不上传照片或人脸数据；"
+            "人脸特征和索引只保存在本机 <code>LocalFrameData</code> 文件夹中。</p>"
+            "<p><b>第三方组件：</b>PySide6、Pillow、NumPy、OpenCV、ONNX Runtime，"
+            "许可说明见 <code>models/licenses/</code>。</p>"
+        )
+
+
 class SettingsDialog(QDialog):
     def __init__(self, host):
         super().__init__(host)
@@ -660,6 +723,19 @@ class SettingsDialog(QDialog):
         self.author_value.setObjectName("pill")
         self.author_value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         form.addRow("作品签名" if host.language == "zh" else "Signature", self.author_value)
+        license_row = QWidget()
+        license_layout = QHBoxLayout(license_row)
+        license_layout.setContentsMargins(0, 0, 0, 0)
+        license_layout.setSpacing(10)
+        self.license_value = QLabel(APP_LICENSE)
+        self.license_value.setObjectName("pill")
+        self.about_button = QPushButton("关于 / 许可证" if host.language == "zh" else "About / licenses")
+        self.about_button.setObjectName("quiet")
+        self.about_button.clicked.connect(self._show_about)
+        license_layout.addWidget(self.license_value)
+        license_layout.addStretch()
+        license_layout.addWidget(self.about_button)
+        form.addRow("许可证" if host.language == "zh" else "License", license_row)
         self.note = QLabel("数据与设置保存在软件目录的 LocalFrameData 文件夹，不会写入或移动照片。" if host.language == "zh" else "Data and settings are stored in LocalFrameData beside the app; photos are never changed.")
         self.note.setObjectName("muted"); self.note.setWordWrap(True); layout.addWidget(self.note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Apply | QDialogButtonBox.StandardButton.Cancel)
@@ -675,6 +751,9 @@ class SettingsDialog(QDialog):
             signal.connect(self.apply_live)
         self._update_actions()
         self._refresh_swatch_borders(getattr(host,"_dark_theme",False))
+
+    def _show_about(self):
+        AboutDialog(self.host).exec()
 
     def _commit(self):
         self.draft.commit()
@@ -1695,11 +1774,13 @@ def bundled_resource_path(*parts):
 
 def face_model_paths():
     names = ("det_10g.onnx", "w600k_r50.onnx")
-    external = Path(os.environ.get("LOCALFRAME_MODEL_DIR", "D:/ModelCache/LocalFrame/models")).expanduser()
-    for folder in (external, external / "buffalo_l"):
-        external_models = tuple(folder / name for name in names)
-        if all(path.is_file() for path in external_models):
-            return external_models
+    custom = os.environ.get("LOCALFRAME_MODEL_DIR")
+    if custom:
+        external = Path(custom).expanduser()
+        for folder in (external, external / "buffalo_l"):
+            external_models = tuple(folder / name for name in names)
+            if all(path.is_file() for path in external_models):
+                return external_models
     return tuple(bundled_resource_path("models", name) for name in names)
 
 
