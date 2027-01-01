@@ -157,6 +157,7 @@ class Detection:
     bbox: tuple[int, int, int, int]
     embedding: tuple[float, ...]
     clothing: tuple[float, ...] = ()
+    brightness: float = 0.0
 
 
 class FaceEngine:
@@ -463,14 +464,17 @@ class FaceEngine:
             if right <= left or bottom <= top:
                 continue
             display_box = (left, top, right - left, bottom - top)
+            raw_face = image[top:bottom, left:right]
+            brightness = (
+                float(cv.cvtColor(raw_face, cv.COLOR_BGR2GRAY).mean())
+                if raw_face.size else 0.0
+            )
             crop = self._align_face(image, points)
             if crop is not None and enhanced:
                 crop = self._enhance_crop(crop)
             if crop is None:
-                crop = cv.resize(image[top:bottom, left:right], (112, 112))
-                feature = self._embed_crop(crop)
-            else:
-                feature = self._embed_crop(crop)
+                crop = cv.resize(raw_face, (112, 112))
+            feature = self._embed_crop(crop)
             clothing = clothing_feature(cv, np, image, display_box)
             raw = orient_face_box(display_box, raw_w, raw_h, orientation, inverse=True)
             rx1 = max(0, int(round(raw[0])))
@@ -481,7 +485,7 @@ class FaceEngine:
                 continue
             box = (rx1, ry1, rx2 - rx1, ry2 - ry1)
             result.append(
-                Detection(box, tuple(map(float, feature)), clothing)
+                Detection(box, tuple(map(float, feature)), clothing, brightness)
             )
         return result
 
@@ -546,7 +550,14 @@ class FaceEngine:
             points = self._box_landmarks(box)
         feature = self._embed_image_box(image, box, points)
         clothing = clothing_feature(cv, np, image, box)
-        return tuple(map(float, feature)), tuple(map(float, clothing))
+        left, top = max(0, int(round(x))), max(0, int(round(y)))
+        right = min(width, max(left + 1, int(round(x + w))))
+        bottom = min(height, max(top + 1, int(round(y + h))))
+        face = image[top:bottom, left:right]
+        brightness = (
+            float(cv.cvtColor(face, cv.COLOR_BGR2GRAY).mean()) if face.size else 0.0
+        )
+        return tuple(map(float, feature)), tuple(map(float, clothing)), brightness
 
 
 @dataclass(frozen=True)
@@ -623,6 +634,37 @@ def face_detection_source(path: str | Path) -> Path:
     return source
 
 
+def measure_face_brightness(path: str | Path, box) -> float | None:
+    """Mean luma (0-255) of a stored-pixel face box in its upright display image."""
+    try:
+        from PIL import Image
+        from archive_core import decode_pixels
+        source = Path(path)
+        with Image.open(source) as image:
+            orientation = int(image.getexif().get(274, 1) or 1)
+            raw_w, raw_h = image.size
+        display_box = orient_face_box(box, raw_w, raw_h, orientation)
+        picture = decode_pixels(source, (480, 480), True)
+        display_w, display_h = (
+            (raw_h, raw_w) if orientation in (5, 6, 7, 8)
+            else (max(1, raw_w), max(1, raw_h))
+        )
+        sx, sy = picture.width / max(1, display_w), picture.height / max(1, display_h)
+        x, y, w, h = display_box
+        left = max(0, min(picture.width, int(round(x * sx))))
+        top = max(0, min(picture.height, int(round(y * sy))))
+        right = max(left + 1, min(picture.width, int(round((x + w) * sx))))
+        bottom = max(top + 1, min(picture.height, int(round((y + h) * sy))))
+        face = picture.crop((left, top, right, bottom)).convert("L")
+        if face.width < 1 or face.height < 1:
+            return None
+        face = face.resize((16, 16), Image.Resampling.BILINEAR)
+        data = face.tobytes()
+        return float(sum(data) / len(data)) if data else None
+    except Exception:
+        return None
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS photos(path TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, model TEXT);
 CREATE TABLE IF NOT EXISTS photo_overrides(path TEXT PRIMARY KEY, skip_detect INTEGER NOT NULL DEFAULT 0);
@@ -631,7 +673,7 @@ CREATE TABLE IF NOT EXISTS faces(id INTEGER PRIMARY KEY AUTOINCREMENT,
     person INTEGER NOT NULL REFERENCES people(id),
     path TEXT NOT NULL REFERENCES photos(path) ON DELETE CASCADE,
     x INTEGER, y INTEGER, w INTEGER, h INTEGER, feature BLOB NOT NULL, clothing BLOB,
-    manual INTEGER NOT NULL DEFAULT 0);
+    manual INTEGER NOT NULL DEFAULT 0, brightness REAL);
 CREATE INDEX IF NOT EXISTS face_person ON faces(person,id);
 CREATE INDEX IF NOT EXISTS face_photo ON faces(path);
 """
@@ -690,6 +732,8 @@ class FaceLibrary:
                 self.db.execute("ALTER TABLE faces ADD COLUMN clothing BLOB")
             if "manual" not in face_columns:
                 self.db.execute("ALTER TABLE faces ADD COLUMN manual INTEGER NOT NULL DEFAULT 0")
+            if "brightness" not in face_columns:
+                self.db.execute("ALTER TABLE faces ADD COLUMN brightness REAL")
             photo_columns = {row[1] for row in self.db.execute("PRAGMA table_info(photos)")}
             if "model" not in photo_columns:
                 self.db.execute("ALTER TABLE photos ADD COLUMN model TEXT")
@@ -716,6 +760,78 @@ class FaceLibrary:
         return [Member(fid, group_id, str(self.root / path), tuple(box))
                 for fid, path, *box in self.db.execute(
                     "SELECT id,path,x,y,w,h FROM faces WHERE person=? ORDER BY path,id", (group_id,))]
+
+    def group_covers(self) -> dict[int, Member]:
+        """One cover face per group: the brightest indexed face, ties by face id."""
+        rows = self.db.execute(
+            """SELECT f.id, f.person, f.path, f.x, f.y, f.w, f.h
+               FROM faces f JOIN people p ON p.id=f.person
+               ORDER BY f.person, COALESCE(f.brightness, -1) DESC, f.id ASC"""
+        ).fetchall()
+        covers = {}
+        for face_id, group_id, path, x, y, w, h in rows:
+            if group_id not in covers:
+                covers[int(group_id)] = Member(
+                    int(face_id), int(group_id), str(self.root / path), (x, y, w, h)
+                )
+        return covers
+
+    def backfill_brightness(self, *, cancel=lambda: False, progress=None) -> int:
+        """Fill face brightness for libraries created before covers used it."""
+        rows = self.db.execute(
+            "SELECT id, path, x, y, w, h FROM faces WHERE brightness IS NULL ORDER BY path, id"
+        ).fetchall()
+        if not rows:
+            return 0
+        from PIL import Image
+        from archive_core import decode_pixels
+        grouped = {}
+        for face_id, path, x, y, w, h in rows:
+            grouped.setdefault(str(path), []).append(
+                (int(face_id), (int(x), int(y), int(w), int(h)))
+            )
+        updates = []
+        done = 0
+        for relative, faces in grouped.items():
+            if cancel():
+                break
+            full = self.root / relative
+            try:
+                with Image.open(full) as source_image:
+                    orientation = int(source_image.getexif().get(274, 1) or 1)
+                    raw_w, raw_h = source_image.size
+                picture = decode_pixels(full, (480, 480), True)
+                display_w, display_h = (
+                    (raw_h, raw_w) if orientation in (5, 6, 7, 8)
+                    else (max(1, raw_w), max(1, raw_h))
+                )
+                sx = picture.width / display_w
+                sy = picture.height / display_h
+                for face_id, box in faces:
+                    try:
+                        display_box = orient_face_box(box, raw_w, raw_h, orientation)
+                        x, y, w, h = display_box
+                        left = max(0, min(picture.width, int(round(x * sx))))
+                        top = max(0, min(picture.height, int(round(y * sy))))
+                        right = max(left + 1, min(picture.width, int(round((x + w) * sx))))
+                        bottom = max(top + 1, min(picture.height, int(round((y + h) * sy))))
+                        face = picture.crop((left, top, right, bottom)).convert("L")
+                        face = face.resize((16, 16), Image.Resampling.BILINEAR)
+                        data = face.tobytes()
+                        value = float(sum(data) / len(data)) if data else 0.0
+                    except Exception:
+                        value = 0.0
+                    updates.append((value, face_id))
+            except Exception:
+                # Mark undecodable legacy faces so every reload does not retry them.
+                updates.extend((0.0, face_id) for face_id, _box in faces)
+            done += len(faces)
+            if progress:
+                progress(done, len(rows))
+        if updates:
+            with self.db:
+                self.db.executemany("UPDATE faces SET brightness=? WHERE id=?", updates)
+        return len(updates)
 
     def _require_group(self, gid):
         if not self.db.execute("SELECT 1 FROM people WHERE id=?", (gid,)).fetchone():
@@ -1073,15 +1189,17 @@ class FaceLibrary:
         if not isinstance(dimension, int) or not callable(embed):
             return {}
         rows = self.db.execute(
-            "SELECT id,x,y,w,h,feature FROM faces WHERE path=? AND manual=1", (key,)
+            "SELECT id,x,y,w,h,feature,brightness FROM faces WHERE path=? AND manual=1", (key,)
         ).fetchall()
         updates = {}
-        for face_id, x, y, w, h, blob in rows:
-            if not force and len(blob or b"") == dimension * 4:
+        for face_id, x, y, w, h, blob, brightness in rows:
+            if not force and len(blob or b"") == dimension * 4 and brightness is not None:
                 continue
             try:
-                vector, clothing = embed(source_path, (x, y, w, h))
-                updates[int(face_id)] = (tuple(vector), tuple(clothing))
+                values = embed(source_path, (x, y, w, h))
+                vector, clothing = values[:2]
+                measured = float(values[2]) if len(values) > 2 else brightness
+                updates[int(face_id)] = (tuple(vector), tuple(clothing), measured)
             except Exception:
                 continue
         return updates
@@ -1131,9 +1249,10 @@ class FaceLibrary:
         for detection in detections:
             box, vector = detection[0], detection[1]
             clothing = detection[2] if len(detection) > 2 else ()
-            prepared.append(
-                (box, _unit(vector), _unit(clothing)) if clothing else (box, _unit(vector))
-            )
+            brightness = float(detection[3]) if len(detection) > 3 else 0.0
+            prepared.append((
+                box, _unit(vector), _unit(clothing) if clothing else (), brightness
+            ))
         manual_updates = (
             self._manual_embedding_updates(
                 key, engine, image_path,
@@ -1156,7 +1275,7 @@ class FaceLibrary:
         return self.photo_face_boxes(key)
 
     def add_manual_face(self, relative_path: str, source_path: str | Path, box,
-                        *, feature=(), clothing=(), model=None) -> int:
+                        *, feature=(), clothing=(), model=None, brightness=None) -> int:
         """Store a user-drawn face on the canonical proxy photo key.
 
         A real ArcFace embedding is stored when available so the manual box can
@@ -1181,6 +1300,7 @@ class FaceLibrary:
             struct.pack(f"<{len(cloth_value)}f", *cloth_value) if cloth_value else None
         )
         model_id = model if isinstance(model, str) else None
+        brightness_value = float(brightness) if brightness is not None else None
         with self.db:
             self.db.execute(
                 "INSERT OR IGNORE INTO photos(path,size,mtime,model) VALUES(?,?,?,?)",
@@ -1190,9 +1310,9 @@ class FaceLibrary:
                 "INSERT INTO people(name,locked) VALUES(NULL,1)"
             ).lastrowid
             cursor = self.db.execute(
-                """INSERT INTO faces(person,path,x,y,w,h,feature,clothing,manual)
-                   VALUES(?,?,?,?,?,?,?,?,1)""",
-                (person_id, key, x, y, w, h, feature_blob, cloth_blob),
+                """INSERT INTO faces(person,path,x,y,w,h,feature,clothing,manual,brightness)
+                   VALUES(?,?,?,?,?,?,?,?,1,?)""",
+                (person_id, key, x, y, w, h, feature_blob, cloth_blob, brightness_value),
             )
             return int(cursor.lastrowid)
 
@@ -1420,14 +1540,15 @@ class FaceLibrary:
                     return False
             old_rows = self.db.execute(
                 """SELECT f.id, f.person, COALESCE(p.name,''), f.x, f.y, f.w, f.h,
-                          f.feature, f.clothing, COALESCE(f.manual,0)
+                          f.feature, f.clothing, COALESCE(f.manual,0),
+                          COALESCE(f.brightness,-1)
                    FROM faces f JOIN people p ON p.id=f.person
                    WHERE f.path=? ORDER BY f.id""",
                 (key,),
             ).fetchall()
             old_named = [
                 (int(person_id), (x, y, w, h))
-                for _fid, person_id, name, x, y, w, h, _blob, _cloth, _manual in old_rows
+                for _fid, person_id, name, x, y, w, h, _blob, _cloth, _manual, _brightness in old_rows
                 if (name or "").strip()
             ]
             candidates = list(self._candidates(key, exclude_locked=exclude_locked)) if detections else []
@@ -1442,6 +1563,7 @@ class FaceLibrary:
             for detection in detections:
                 box, v = detection[0], detection[1]
                 cloth = detection[2] if len(detection) > 2 else ()
+                brightness = float(detection[3]) if len(detection) > 3 else 0.0
                 gid = None
                 best_iou = 0.25
                 for old_pid, old_box in old_named:
@@ -1494,15 +1616,15 @@ class FaceLibrary:
                 blob = struct.pack(f"<{len(v)}f", *v)
                 cloth_blob = struct.pack(f"<{len(cloth)}f", *cloth) if cloth else None
                 self.db.execute(
-                    """INSERT INTO faces(person,path,x,y,w,h,feature,clothing,manual)
-                       VALUES(?,?,?,?,?,?,?,?,0)""",
-                    (gid, key, *box, blob, cloth_blob),
+                    """INSERT INTO faces(person,path,x,y,w,h,feature,clothing,manual,brightness)
+                       VALUES(?,?,?,?,?,?,?,?,0,?)""",
+                    (gid, key, *box, blob, cloth_blob, brightness),
                 )
                 new_boxes.append(tuple(box))
             # Preserve user-drawn boxes that the detector still misses; refresh
             # their embedding when the model was upgraded.
             updates = manual_updates or {}
-            for fid, person_id, _name, x, y, w, h, blob, cloth, manual in old_rows:
+            for fid, person_id, _name, x, y, w, h, blob, cloth, manual, brightness in old_rows:
                 if not manual:
                     continue
                 old_box = (x, y, w, h)
@@ -1510,13 +1632,16 @@ class FaceLibrary:
                     continue
                 updated = updates.get(int(fid))
                 if updated is not None:
-                    vector, clothing = updated
+                    vector, clothing, measured = updated
                     blob = struct.pack(f"<{len(vector)}f", *vector) if vector else b""
                     cloth = struct.pack(f"<{len(clothing)}f", *clothing) if clothing else None
+                    if measured is not None:
+                        brightness = measured
                 self.db.execute(
-                    """INSERT INTO faces(person,path,x,y,w,h,feature,clothing,manual)
-                       VALUES(?,?,?,?,?,?,?,?,1)""",
-                    (int(person_id), key, x, y, w, h, blob or b"", cloth),
+                    """INSERT INTO faces(person,path,x,y,w,h,feature,clothing,manual,brightness)
+                       VALUES(?,?,?,?,?,?,?,?,1,?)""",
+                    (int(person_id), key, x, y, w, h, blob or b"", cloth,
+                     None if float(brightness) < 0 else brightness),
                 )
             self._prune()
             return True
@@ -1693,8 +1818,11 @@ class FaceLibrary:
                         if len(box) != 4 or min(box[2:]) <= 0:
                             raise ValueError("无效的人脸检测框")
                         clothing = getattr(face, "clothing", ())
-                        detections.append((box, _unit(face.embedding), _unit(clothing)) if clothing
-                                          else (box, _unit(face.embedding)))
+                        brightness = float(getattr(face, "brightness", 0.0) or 0.0)
+                        detections.append((
+                            box, _unit(face.embedding),
+                            _unit(clothing) if clothing else (), brightness,
+                        ))
                     if cancel():
                         report.cancelled = True
                         return report

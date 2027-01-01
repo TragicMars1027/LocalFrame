@@ -597,8 +597,8 @@ class LocalFrameUITests(unittest.TestCase):
         row = main.PersonGroupRow(7, "很长的人物分组名称用于验证省略和锁定按钮不被挤压", True)
         holder = QListWidget(); holder.setObjectName("groupList")
         holder.setStyleSheet(main.build_style())
-        holder.setSpacing(2); holder.resize(250, 120)
-        item = QListWidgetItem(); item.setSizeHint(QSize(0, 54)); holder.addItem(item)
+        holder.setSpacing(2); holder.resize(250, 180)
+        item = QListWidgetItem(); item.setSizeHint(QSize(120, main.PeopleView.GROUP_CARD_HEIGHT)); holder.addItem(item)
         holder.setItemWidget(item, row); holder.show()
         self.app.processEvents()
         self.assertEqual(row.lock_button.width(), 64)
@@ -976,6 +976,85 @@ class LocalFrameUITests(unittest.TestCase):
             w.organize_people_folders()
         picker.assert_called_once()
         start.assert_not_called()
+
+    def test_workbench_number_keys_rate_in_both_shortcut_presets(self):
+        w = self.window
+        w.mode.setCurrentIndex(0)
+        card = w.cards[0]
+        w.prefs.setValue('shortcuts', 'lightroom')
+        w._shortcuts()
+        w.activateWindow()
+        w.setFocus()
+        QTest.keyClick(w, Qt.Key.Key_4)
+        self.app.processEvents()
+        self.assertEqual(w.catalog.get_state(card).rating, 4)
+        QTest.keyClick(w, Qt.Key.Key_2, Qt.KeyboardModifier.KeypadModifier)
+        self.app.processEvents()
+        self.assertEqual(w.catalog.get_state(card).rating, 2)
+        w.person.setFocus()
+        QTest.keyClick(w.person, Qt.Key.Key_5)
+        self.app.processEvents()
+        self.assertEqual(w.catalog.get_state(card).rating, 2)
+        w.person.clear()
+        w.setFocus()
+        QTest.keyClick(w, Qt.Key.Key_0)
+        self.app.processEvents()
+        self.assertEqual(w.catalog.get_state(card).rating, 0)
+
+    def test_help_dots_open_tutorials_and_filter_sits_beside_flags(self):
+        w = self.window
+        strip = w.media_overlay.layout()
+        self.assertEqual(strip.indexOf(w.filter_button), strip.indexOf(w.reject_button) + 1)
+        topics = {
+            'folder_help_button': 'navigation',
+            'person_help_button': 'people',
+            'workbench_help_button': 'workbench',
+            'filter_help_button': 'filter',
+        }
+        for attr, topic in topics.items():
+            button = getattr(w, attr)
+            self.assertEqual(button.objectName(), 'helpDot')
+            self.assertEqual(button.property('helpTopic'), topic)
+            with patch.object(main, 'TutorialDialog') as dialog_cls:
+                dialog_cls.return_value.exec.return_value = 0
+                button.click()
+                dialog_cls.assert_called_once_with(w, topic)
+                dialog_cls.return_value.exec.assert_called_once()
+        self.assertEqual(w.people.title_help_button.property('helpTopic'), 'people')
+        workbench_dialog = main.TutorialDialog(w, 'workbench')
+        self.assertIn('1–5', workbench_dialog.body_label.text())
+        self.assertIn('筛选按钮已移到旗标旁边', workbench_dialog.body_label.text())
+        people_dialog = main.TutorialDialog(w, 'people')
+        self.assertIn('人物组卡片', people_dialog.body_label.text())
+        self.assertIn('LocalFrameData', people_dialog.body_label.text())
+
+    def test_settings_categories_feedback_and_smooth_slider_updates(self):
+        w = self.window
+        d = main.SettingsDialog(w)
+        d.show(); self.app.processEvents()
+        self.assertEqual(len(d.category_buttons), 4)
+        self.assertEqual(d.stack.currentIndex(), 0)
+        d.category_buttons[2].click(); self.app.processEvents()
+        self.assertEqual(d.stack.currentIndex(), 2)
+        self.assertTrue(d.category_buttons[2].isChecked())
+        d.category_buttons[3].click(); self.app.processEvents()
+        self.assertEqual(d.stack.currentIndex(), 3)
+        self.assertEqual(d.feedback_qq_label.text(), "QQ：2056827535")
+        d.copy_qq_button.click(); self.app.processEvents()
+        self.assertEqual(QApplication.clipboard().text(), "2056827535")
+        rows = d.findChildren(main.QFrame, "settingsRow")
+        self.assertGreaterEqual(len(rows), 12)
+        # Dragging must not rebuild the app stylesheet on every slider tick.
+        with patch.object(w, "apply_preferences") as apply_mock:
+            d.glass.setSliderDown(True)
+            d.glass.setValue(81)
+            self.assertEqual(apply_mock.call_count, 0)
+            d.glass.setSliderDown(False)
+            if apply_mock.call_count == 0:
+                d._flush_slider()
+            self.assertEqual(apply_mock.call_count, 1)
+        self.assertEqual(d.glass_value.text(), "81%")
+        d.close()
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -7,6 +7,7 @@ user chooses reduced motion or turns motion off.
 from __future__ import annotations
 
 from PySide6.QtCore import (
+    QAbstractAnimation,
     QEasingCurve,
     QEvent,
     QPoint,
@@ -263,3 +264,80 @@ class SlidingList(ComboList):
             painter.drawRoundedRect(self._pill, 9, 9)
             painter.end()
         super().paintEvent(event)
+
+
+class SmoothScrollMixin:
+    """Pixel-smooth wheel scrolling with an OutCubic easing animation.
+
+    Consecutive wheel events accumulate into the current target so held or
+    rapid scrolling stays smooth instead of restarting from the current frame.
+    """
+
+    def __init__(self, *args, scroll_step: int = 104,
+                 scroll_duration: int = 190, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._scroll_step = max(24, int(scroll_step))
+        self._scroll_duration = max(60, int(scroll_duration))
+        self._scroll_target = None
+        self.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+        self.setHorizontalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+        self._scroll_animation = QPropertyAnimation(
+            self.verticalScrollBar(), b"value", self
+        )
+        self._scroll_animation.setDuration(self._scroll_duration)
+        self._scroll_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._scroll_animation.finished.connect(self._scroll_finished)
+
+    def _scroll_finished(self):
+        bar = self.verticalScrollBar()
+        if self._scroll_target is not None and bar.value() == self._scroll_target:
+            self._scroll_target = None
+
+    def is_scroll_animating(self) -> bool:
+        return self._scroll_animation.state() == QAbstractAnimation.State.Running
+
+    def scroll_by_pixels(self, delta: float, *, animate: bool = True) -> bool:
+        """Scroll vertically by a pixel delta; returns False when there is no range."""
+        bar = self.verticalScrollBar()
+        if bar.maximum() <= bar.minimum():
+            return False
+        running = (
+            self._scroll_animation.state() == QAbstractAnimation.State.Running
+        )
+        base = self._scroll_target if running and self._scroll_target is not None else bar.value()
+        target = max(bar.minimum(), min(bar.maximum(), int(round(base + delta))))
+        self._scroll_animation.stop()
+        if not animate or not _motion_enabled or target == bar.value():
+            self._scroll_target = None
+            bar.setValue(target)
+            return True
+        self._scroll_target = target
+        self._scroll_animation.setStartValue(bar.value())
+        self._scroll_animation.setEndValue(target)
+        self._scroll_animation.start()
+        return True
+
+    def wheelEvent(self, event):
+        bar = self.verticalScrollBar()
+        if not _motion_enabled or bar.maximum() <= bar.minimum():
+            super().wheelEvent(event)
+            return
+        pixel_delta = event.pixelDelta().y()
+        angle_delta = event.angleDelta().y()
+        if pixel_delta:
+            delta = -pixel_delta * 1.6
+        elif angle_delta:
+            delta = -(angle_delta / 120.0) * self._scroll_step
+        else:
+            super().wheelEvent(event)
+            return
+        self.scroll_by_pixels(delta)
+        event.accept()
+
+
+class AnimatedList(SmoothScrollMixin, QListWidget):
+    """Standard QListWidget with animated pixel scrolling."""
+
+
+class AnimatedSlidingList(SmoothScrollMixin, SlidingList):
+    """Sliding-selection list with animated pixel scrolling."""

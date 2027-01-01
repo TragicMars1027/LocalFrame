@@ -776,6 +776,43 @@ class FaceTests(unittest.TestCase):
         ).fetchone()[0]
         self.assertEqual(struct.unpack("<2f", stored), (0.0, 1.0))
 
+    def test_group_cover_prefers_brightest_face_and_backfills_legacy_rows(self):
+        from PIL import Image, ImageDraw
+        photo = self.root / "legacy.jpg"
+        image = Image.new("RGB", (200, 100), (18, 18, 18))
+        ImageDraw.Draw(image).rectangle((120, 10, 170, 60), fill=(235, 235, 235))
+        image.save(photo)
+        with self.lib.db:
+            self.lib.db.execute(
+                "INSERT INTO photos(path,size,mtime,model) VALUES('legacy.jpg',1,1,NULL)"
+            )
+            gid = self.lib.db.execute(
+                "INSERT INTO people(name,locked) VALUES('旧人物',1)"
+            ).lastrowid
+            feature = struct.pack("<2f", 1.0, 0.0)
+            # Fingerprint legacy rows written before the brightness column existed.
+            self.lib.db.execute(
+                "INSERT INTO faces(person,path,x,y,w,h,feature,clothing,manual,brightness) "
+                "VALUES(?,?,?,?,?,?,?,NULL,0,NULL)",
+                (gid, "legacy.jpg", 10, 10, 50, 50, feature),
+            )
+            self.lib.db.execute(
+                "INSERT INTO faces(person,path,x,y,w,h,feature,clothing,manual,brightness) "
+                "VALUES(?,?,?,?,?,?,?,NULL,0,NULL)",
+                (gid, "legacy.jpg", 120, 10, 50, 50, feature),
+            )
+
+        self.assertEqual(self.lib.backfill_brightness(), 2)
+        brightness = dict(self.lib.db.execute(
+            "SELECT x, brightness FROM faces WHERE person=? ORDER BY x", (gid,)
+        ).fetchall())
+        self.assertGreater(brightness[120], brightness[10] + 100)
+        cover = self.lib.group_covers()[gid]
+        self.assertEqual(cover.bbox[0], 120)
+        self.assertIsNone(self.lib.db.execute(
+            "SELECT 1 FROM faces WHERE person=? AND brightness IS NULL LIMIT 1", (gid,)
+        ).fetchone())
+
 
 if __name__ == "__main__":
     unittest.main()

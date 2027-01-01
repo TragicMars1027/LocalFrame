@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+from windows_rating import WindowsRatingUnsupported, supports_windows_rating, write_windows_rating
+
 APP_DIR_NAME = ".localframe"
 _CATALOG_CLOSE_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="catalog-close")
 XMP_NS = "http://ns.adobe.com/xap/1.0/"
@@ -341,7 +343,7 @@ def write_xmp(path: str | Path, state: MarkState) -> None:
 
 
 class Catalog:
-    """SQLite store plus portable per-image XMP sidecars."""
+    """SQLite catalog; ratings also sync to Windows System.Rating."""
     def __init__(self, root: str | Path):
         if is_network_path(root):
             raise ValueError("只允许本地磁盘目录。")
@@ -456,7 +458,12 @@ class Catalog:
                     self.db.execute(f"UPDATE file_marks SET {field_name}=NULL WHERE path_key=?", (key,))
                     self.db.execute("DELETE FROM file_marks WHERE path_key=? AND rating IS NULL AND flag IS NULL AND person IS NULL", (key,))
             self.db.commit()
-            return self._sync_sidecars(card)
+            warnings: list[str] = []
+            if field_name == "rating":
+                targets = [entry.path for entry in card.files] if file_path is None else [Path(file_path)]
+                warnings.extend(self._sync_windows_ratings(card, targets))
+            warnings.extend(self._sync_sidecars(card))
+            return warnings
 
     def clear_file_override(self, card: MediaCard, field_name: str, path: Path) -> list[str]:
         if field_name not in {"rating", "flag", "person"}:
@@ -465,7 +472,11 @@ class Catalog:
             self.db.execute(f"UPDATE file_marks SET {field_name}=NULL WHERE path_key=?", (normalized_path(path),))
             self.db.execute("DELETE FROM file_marks WHERE path_key=? AND rating IS NULL AND flag IS NULL AND person IS NULL", (normalized_path(path),))
             self.db.commit()
-            return self._sync_sidecars(card)
+            warnings: list[str] = []
+            if field_name == "rating":
+                warnings.extend(self._sync_windows_ratings(card, [path]))
+            warnings.extend(self._sync_sidecars(card))
+            return warnings
 
     def apply_to_card(self, card: MediaCard, field_name: str, value: int | str) -> list[str]:
         return self._set_field(card, field_name, value, None, group=True)
@@ -506,11 +517,51 @@ class Catalog:
                     self.db.execute("INSERT INTO file_marks(path_key,card_key,rating,flag,person,updated_at) VALUES(?,?,?,?,?,?)", (key, card.key, sidecar.rating, sidecar.flag, sidecar.person, now))
                 elif sidecar and (has_card or file_row):
                     effective = self.get_state(card, item.path)
-                    if sidecar != effective:
-                        warnings.append(f"SQLite 与 XMP 不一致，已采用 SQLite 并同步边车：{item.path.name}")
+                    if sidecar.flag != effective.flag or sidecar.person != effective.person:
+                        warnings.append(f"SQLite 与 XMP 的旗标/人物标记不一致，已采用 SQLite：{item.path.name}")
                 self.db.execute("INSERT INTO files(path_key,path,card_key,size,mtime_ns,fingerprint,seen_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(path_key) DO UPDATE SET path=excluded.path,card_key=excluded.card_key,size=excluded.size,mtime_ns=excluded.mtime_ns,fingerprint=excluded.fingerprint,seen_at=excluded.seen_at", (key, str(item.path), card.key, item.size, item.mtime_ns, item.fingerprint, now))
             self.db.commit()
             warnings.extend(self._sync_sidecars(card))
+        return warnings
+
+    def _sync_windows_ratings(self, card: MediaCard, paths: Iterable[Path]) -> list[str]:
+        warnings: list[str] = []
+        updates: list[tuple[int, int, str, str, str]] = []
+        now = datetime.now().astimezone().isoformat(timespec="seconds")
+        for raw_path in paths:
+            path = Path(raw_path)
+            if not supports_windows_rating(path):
+                continue
+            state = self.get_state(card, path)
+            try:
+                changed = write_windows_rating(path, state.rating)
+            except WindowsRatingUnsupported:
+                continue
+            except (OSError, ValueError) as exc:
+                warnings.append(f"系统星级写入失败 {path.name}: {exc}")
+                continue
+            if not changed:
+                continue
+            try:
+                stat = path.stat()
+                updates.append((
+                    stat.st_size,
+                    stat.st_mtime_ns,
+                    fingerprint_file(path, stat.st_size),
+                    now,
+                    normalized_path(path),
+                ))
+            except OSError as exc:
+                warnings.append(f"系统星级已写入，但无法更新索引 {path.name}: {exc}")
+        if updates:
+            try:
+                self.db.executemany(
+                    "UPDATE files SET size=?,mtime_ns=?,fingerprint=?,seen_at=? WHERE path_key=?",
+                    updates,
+                )
+                self.db.commit()
+            except sqlite3.Error as exc:
+                warnings.append(f"系统星级写入后刷新索引失败：{exc}")
         return warnings
 
     def _sync_sidecars(self, card: MediaCard) -> list[str]:
@@ -518,8 +569,9 @@ class Catalog:
         for item in card.files:
             try:
                 state = self.get_state(card, item.path)
-                has_record = self.db.execute("SELECT 1 FROM card_marks WHERE card_key=?", (card.key,)).fetchone() or self.db.execute("SELECT 1 FROM file_marks WHERE path_key=?", (normalized_path(item.path),)).fetchone()
-                if state != MarkState() or has_record or sidecar_path(item.path).exists():
+                sidecar = read_xmp(item.path)
+                has_sidecar_flags = bool(sidecar and (sidecar.flag or sidecar.person))
+                if state.flag or state.person or has_sidecar_flags:
                     write_xmp(item.path, state)
             except (OSError, PermissionError) as exc:
                 warnings.append(f"边车写入失败 {item.path.name}: {exc}")

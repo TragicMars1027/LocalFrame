@@ -22,7 +22,9 @@ LocalFrameData/
 ```
 
 - 照片原文件不会被复制到 `LocalFrameData`
-- 星级、旗标和人物标签会按功能写入照片旁边的 `.xmp` 边车文件
+- 在软件中设置星级时，JPG/TIFF 的评分会写入文件自身的 Windows 系统评分属性（`System.Rating`），以便资源管理器按星级排序和分组；这不会改变照片像素，但会更新文件元数据
+- 旗标和人物标签会写入或更新照片旁边的 `.xmp` 边车文件；纯星级操作不会生成新的 `.xmp`
+- PNG、PSD、RAW 等不支持 Windows 系统评分的格式，星级只保存在 LocalFrame 索引中
 - 可通过环境变量 `LOCALFRAME_DATA_DIR` 改变数据目录位置
 
 ## 如何删除本地数据

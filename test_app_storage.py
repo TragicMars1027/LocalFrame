@@ -121,9 +121,10 @@ class StorageTests(unittest.TestCase):
             db.commit()
         (self.photos / "a.jpg").write_bytes(b"jpg")
         card = scan_media(self.photos).cards[0]
-        with Catalog(self.photos) as cat, patch("archive_core.write_xmp", side_effect=PermissionError("read-only")):
+        with Catalog(self.photos) as cat, patch("archive_core.write_windows_rating", side_effect=PermissionError("read-only")), patch("archive_core.write_xmp", side_effect=PermissionError("read-only")):
             self.assertEqual(cat.db.execute("SELECT path_key FROM files").fetchone()[0], "old")
             self.assertTrue(cat.apply_to_card(card, "rating", 5))
+            self.assertTrue(cat.apply_to_card(card, "flag", "keep"))
         with Catalog(self.photos) as cat:
             self.assertEqual(cat.get_state(card).rating, 5)
         self.assertFalse((self.photos / ".localframe").exists())

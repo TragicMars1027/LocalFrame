@@ -27,12 +27,12 @@ try:
     unique_folder_name,
 )
     from predictive_menu import PredictiveMenu
-    from motion import SlidingList, SlidingNavIndicator, fade_in, set_motion_enabled
+    from motion import AnimatedList, AnimatedSlidingList, SlidingNavIndicator, fade_in, set_motion_enabled
 except ImportError as exc:
     raise SystemExit('缺少 PySide6。请安装 requirements.txt 后重试。') from exc
 
 UI_TOKENS = {"size_icon": 16, "size_control": 38, "space_1": 4, "space_2": 8, "space_3": 12, "space_4": 14, "space_5": 18, "space_6": 24, "radius_small": 10, "radius_medium": 14, "radius_large": 22, "sidebar_pad": 16, "section_gap": 14}
-APP_VERSION = "1.0.3"
+APP_VERSION = "1.0.5"
 APP_AUTHOR = "TragicMars"
 APP_LICENSE = "GPL-3.0"
 APP_REPOSITORY = "https://github.com/TragicMars1027/LocalFrame"
@@ -481,6 +481,16 @@ def build_style(dark=False, accent="#586fe8", glass=55):
     QMenu {{ background: {surface}; border: 1px solid {border}; border-radius: {r12}px; padding: 4px; }} QMenu::item {{ padding: 8px 24px; border-radius: {r8}px; }} QMenu::item:selected {{ background: {selected}; color: {a}; }}
     QFrame#panel {{ background: {panel}; border: 1px solid {border}; border-radius: {r16}px; }}
     QFrame#subpanel {{ background: {field}; border: 1px solid {border}; border-radius: {r12}px; }}
+    QFrame#settingsNav {{ background: {field}; border: 1px solid {border}; border-radius: {r12}px; }}
+    QFrame#settingsRow {{ background: {field}; border: 1px solid {border}; border-radius: {r12}px; }}
+    QLabel#settingsRowTitle {{ color: {text}; font-size: 14px; font-weight: 600; }}
+    QLabel#settingsRowHint {{ color: {muted}; font-size: 12px; }}
+    QLabel#settingsPageTitle {{ color: {text}; font-size: 17px; font-weight: 700; }}
+    QLabel#settingsPageHint {{ color: {muted}; font-size: 12px; }}
+    QPushButton#settingsCategory {{ color: {muted}; background: transparent; border: 1px solid transparent; border-radius: {r10}px; text-align: left; padding: 10px 12px; min-height: 18px; font-size: 13px; font-weight: 500; }}
+    QPushButton#settingsCategory:hover {{ color: {text}; background: {hover}; border-color: transparent; }}
+    QPushButton#settingsCategory:checked {{ color: {a}; background: {selected}; border: 1px solid {a}; font-weight: 700; }}
+    QStackedWidget#settingsStack {{ background: transparent; border: 0; }}
     QFrame#peoplePreviewOverlay {{ background: rgba(18,22,31,242); border: 1px solid {border}; border-radius: {r12}px; }}
     QLabel#title {{ color: {text}; font-size: 22px; font-weight: 700; }}
     QLabel#muted {{ color: {muted}; }} QLabel#section {{ color: {muted}; font-size: 12px; font-weight: 600; letter-spacing: 1px; }}
@@ -490,8 +500,9 @@ def build_style(dark=False, accent="#586fe8", glass=55):
     QFrame#sidebar QPushButton {{ color: {muted}; background: transparent; border: 0; border-radius: {r10}px; text-align: left; padding: 8px 12px; }}
     QFrame#sidebar QPushButton:hover {{ color: {text}; background: {hover}; border: 0; }}
     QFrame#sidebar QPushButton:checked {{ border: 0; background: transparent; }}
-    QFrame#sidebar QPushButton#primary {{ color: {text}; background: transparent; border: 0; font-weight: 700; }}
-    QFrame#sidebar QPushButton#primary:hover {{ color: {a}; background: {hover}; border: 0; }}
+    QFrame#sidebar QPushButton#primary {{ color: {on_fill}; background: {fill}; border: 1px solid {fill}; font-weight: 700; }}
+    QFrame#sidebar QPushButton#primary:hover, QFrame#sidebar QPushButton#primary:focus {{ color: {on_fill}; background: {fill_hover}; border: 1px solid {fill_hover}; }}
+    QFrame#sidebar QPushButton#primary:disabled {{ color: {muted}; background: {hover}; border-color: {border}; }}
     QFrame#sidebar QPushButton:focus, QFrame#sidebar QComboBox:focus, QFrame#sidebar QLineEdit:focus {{ border: 0; }}
     QFrame#sidebar QPushButton#navButton:checked {{ border: 0; color: {a}; font-weight: 700; }}
     QFrame#sidebar QComboBox, QFrame#sidebar QLineEdit {{ background: transparent; border: 0; border-radius: {r10}px; padding: 6px 10px; min-height: 20px; }}
@@ -511,6 +522,12 @@ def build_style(dark=False, accent="#586fe8", glass=55):
     QPushButton#overlayIconButton {{ min-width: 34px; max-width: 34px; width: 34px; height: 34px; border-radius: 17px; padding: 0; background: transparent; border: 0; }}
     QPushButton#overlayIconButton:hover {{ background: rgba(255,255,255,16); border: 0; }}
     QPushButton#overlayIconButton[active="true"] {{ background: {selected}; border: 1px solid {a}; }}
+    QPushButton#helpDot {{ min-width: 22px; max-width: 22px; width: 22px; min-height: 22px; max-height: 22px; height: 22px; padding: 0; border-radius: 11px; font-weight: 700; font-size: 12px; color: {muted}; background: {field}; border: 1px solid {border}; }}
+    QPushButton#helpDot:hover, QPushButton#helpDot:focus {{ color: {a}; border-color: {a}; background: {hover}; }}
+    QFrame#sidebar QPushButton#helpDot {{ min-width: 22px; max-width: 22px; width: 22px; min-height: 22px; max-height: 22px; height: 22px; padding: 0; text-align: center; border-radius: 11px; color: {muted}; background: transparent; border: 1px solid {border}; }}
+    QFrame#sidebar QPushButton#helpDot:hover {{ color: {a}; background: {hover}; border-color: {a}; }}
+    QFrame#previewOverlay QPushButton#helpDot {{ min-width: 24px; max-width: 24px; width: 24px; min-height: 24px; max-height: 24px; height: 24px; padding: 0; border-radius: 12px; color: rgba(255,255,255,220); background: rgba(255,255,255,14); border: 1px solid rgba(255,255,255,64); }}
+    QFrame#previewOverlay QPushButton#helpDot:hover {{ background: rgba(255,255,255,34); border-color: rgba(255,255,255,140); }}
     QFrame#sidebarRow {{ background: transparent; border: 0; border-radius: {r10}px; min-height: {UI_TOKENS['size_control']}px; }}
     QFrame#sidebarRow:hover {{ background: {hover}; }}
     QFrame#previewOverlay {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(10,12,18,0), stop:0.38 rgba(10,12,18,118), stop:1 rgba(10,12,18,190)); border: 0; border-bottom-left-radius: {preview_r}px; border-bottom-right-radius: {preview_r}px; }}
@@ -530,6 +547,10 @@ def build_style(dark=False, accent="#586fe8", glass=55):
     QPushButton:pressed, QToolButton:pressed {{ background: {selected}; border-color: {a}; }}
     QPushButton:disabled {{ color: {muted}; background: {hover}; border-color: {border}; }}
     QPushButton#primary {{ color: {on_fill}; background: {fill}; border: 1px solid {a}; font-weight: 600; }} QPushButton#primary:hover, QPushButton#primary:focus {{ border: 2px solid {on_fill}; padding: 7px 11px; }}
+    QPushButton#primary:disabled {{ color: {muted}; background: {hover}; border: 1px solid {border}; }}
+    QPushButton#primaryCompact {{ color: {on_fill}; background: {fill}; border: 1px solid {fill}; font-weight: 600; }}
+    QPushButton#primaryCompact:hover, QPushButton#primaryCompact:focus {{ color: {on_fill}; background: {fill_hover}; border-color: {fill_hover}; }}
+    QPushButton#primaryCompact:disabled {{ color: {muted}; background: {hover}; border: 1px solid {border}; }}
     QPushButton#quiet {{ background: {field}; }} QPushButton#star {{ min-width: 32px; max-width: 40px; min-height: {UI_TOKENS['size_icon']}; padding: 4px 4px; font-size: 18px; }}
     QFrame#sidebarRow {{ background: transparent; border: 0; border-radius: {r8}px; min-height: {UI_TOKENS['size_control']}px; }}
     QLabel#sidebarIcon {{ color: {muted}; font-size: 12px; font-weight: 600; qproperty-alignment: AlignCenter; }}
@@ -571,7 +592,13 @@ def build_style(dark=False, accent="#586fe8", glass=55):
     QListWidget#scopeList::item, QListWidget#groupList::item {{ color: {muted}; padding: 8px 10px; margin: 1px 2px; border: 0; border-radius: 9px; }}
     QListWidget#scopeList::item:hover, QListWidget#groupList::item:hover {{ background: {hover}; border: 0; }}
     QListWidget#scopeList::item:selected {{ color: {a}; background: transparent; border: 0; font-weight: 700; }}
-    QListWidget#groupList::item:selected {{ color: {text}; background: transparent; border: 0; }}
+    QListWidget#groupList {{ background: transparent; border: 0; outline: none; padding: 2px 0; }}
+    QListWidget#groupList::item {{ padding: 0; margin: 0; border: 0; background: transparent; }}
+    QListWidget#groupList::item:hover, QListWidget#groupList::item:selected {{ background: transparent; border: 0; }}
+    QWidget#personGroupCard {{ background: transparent; border: 1px solid transparent; border-radius: 12px; }}
+    QWidget#personGroupCard:hover {{ background: {hover}; border-color: {border}; }}
+    QLabel#groupCardName {{ color: {text}; font-size: 12px; font-weight: 600; background: transparent; }}
+    QLabel#groupCardThumb {{ background: transparent; border-radius: 14px; }}
     QTreeWidget#scopeTree {{ color: {muted}; }}
     QTreeWidget#scopeTree::item {{ padding: 6px 4px; margin: 1px 2px; border: 0; border-radius: 8px; }}
     QTreeWidget#scopeTree::item:hover {{ background: {hover}; border: 0; }}
@@ -647,6 +674,226 @@ class AboutDialog(QDialog):
             "<p><b>第三方组件：</b>PySide6、Pillow、NumPy、OpenCV、ONNX Runtime，"
             "许可说明见 <code>models/licenses/</code>。</p>"
         )
+
+
+TUTORIALS = {
+    "navigation": {
+        "zh": (
+            "文件夹与浏览",
+            "<p>从这里选择素材根目录。LocalFrame 只读取原文件，不会移动或修改原图。</p>"
+            "<p><b>文件夹范围</b></p>"
+            "<ul>"
+            "<li>树中只显示当前根目录下的文件夹；单击文件夹即只看该文件夹及其子文件夹。</li>"
+            "<li>右键可固定常用根目录、复制路径、新建子文件夹或移除记录；“移除记录”不会删除磁盘文件。</li>"
+            "<li>树区域固定显示约 5 行，可内部滚动，不会把下方控件挤走。</li>"
+            "</ul>"
+            "<p><b>浏览布局</b></p>"
+            "<ul>"
+            "<li>左侧“图库 / 卡片网格 / 列表 / 人物”切换视图。大图工作台适合逐张选片，网格和列表适合快速总览。</li>"
+            "<li>“整组打标”开启时，同名的 RAW / JPG / PSD 等格式会一起修改评分或旗标；关闭后只改当前格式文件。</li>"
+            "<li>缩略图尺寸只改变胶片栏显示大小，不会缩放或改写原图。</li>"
+            "</ul>",
+        ),
+        "en": (
+            "Folders and browsing",
+            "<p>Choose a source root here. LocalFrame only reads your files and never moves or edits originals.</p>"
+            "<p><b>Folder scope</b></p>"
+            "<ul>"
+            "<li>The tree lists folders under the current root. Click a folder to show that folder and its subfolders.</li>"
+            "<li>Right-click to pin a root, copy its path, create a subfolder, or remove it from the list; removing a record does not delete files.</li>"
+            "<li>The tree keeps about five rows visible and scrolls internally so controls below stay in place.</li>"
+            "</ul>"
+            "<p><b>Views and group marks</b></p>"
+            "<ul>"
+            "<li>Use Library / Grid / List / People in the sidebar. The workbench is best for culling one by one; grid and list are for overview.</li>"
+            "<li>With “Apply marks to whole group” enabled, matching RAW/JPG/PSD files change rating or flag together; turn it off to change only the current format.</li>"
+            "</ul>",
+        ),
+    },
+    "workbench": {
+        "zh": (
+            "大图工作台教程",
+            "<p><b>键盘快捷键</b></p>"
+            "<ul>"
+            "<li><b>1–5</b>：给当前照片评 1–5 星；<b>0</b>：清除星级。也可以点击底部星标。JPG/TIFF 的星级会写入 Windows“分级”属性，可在资源管理器按星级排序和分组。</li>"
+            "<li><b>X</b>：在保留 / 废弃 / 清除旗标之间切换。</li>"
+            "<li><b>← / →</b>：上一张 / 下一张；<b>Alt + ← / →</b>：切换同一组照片的 RAW / JPG / PSD 等格式。</li>"
+            "<li><b>F</b>：进入或退出全屏预览。</li>"
+            "</ul>"
+            "<p><b>底部工具条</b></p>"
+            "<ul>"
+            "<li>星标右侧是“保留 / 废弃”旗标；筛选按钮已移到旗标旁边，点开可按文字或标记筛选素材。</li>"
+            "<li>文件名后的格式按钮：单击切换格式，双击用系统关联程序打开当前格式文件。</li>"
+            "<li>右上角“人脸”只检测当前大图；“适应 / 填充”切换预览方式。</li>"
+            "</ul>"
+            "<p><b>拖拽更新</b></p>"
+            "<ul>"
+            "<li>便携版可直接把新版压缩包拖入窗口，确认后自动更新并重启；LocalFrameData 中的人脸与标记数据会保留。</li>"
+            "</ul>",
+        ),
+        "en": (
+            "Workbench tutorial",
+            "<p><b>Keyboard shortcuts</b></p>"
+            "<ul>"
+            "<li><b>1–5</b>: rate the current photo 1–5 stars; <b>0</b>: clear the rating. For JPG/TIFF files the rating is saved as Windows “Rating”, so Explorer can sort and group by stars.</li>"
+            "<li><b>X</b>: cycle through keep / reject / no flag.</li>"
+            "<li><b>← / →</b>: previous / next photo; <b>Alt + ← / →</b>: switch RAW / JPG / PSD formats in the same group.</li>"
+            "<li><b>F</b>: enter or leave fullscreen preview.</li>"
+            "</ul>"
+            "<p><b>Bottom toolbar</b></p>"
+            "<ul>"
+            "<li>Keep / Reject flags sit next to the stars. The filter button is now beside the flags; click it to filter by text or marks.</li>"
+            "<li>Format buttons after the filename: single-click to switch format, double-click to open with the associated app.</li>"
+            "</ul>"
+            "<p><b>Portable updates</b></p>"
+            "<ul>"
+            "<li>Drop a newer portable ZIP onto the window, confirm, and LocalFrame updates and restarts while preserving data in LocalFrameData.</li>"
+            "</ul>",
+        ),
+    },
+    "filter": {
+        "zh": (
+            "筛选素材",
+            "<p>点击旗标旁的筛选按钮打开筛选面板。</p>"
+            "<ul>"
+            "<li>在输入框搜索文件名、扩展名或人物姓名，结果会即时更新。</li>"
+            "<li>下拉菜单可按“已选星级 / 保留 / 废弃 / 未标记”筛选。</li>"
+            "<li>有筛选条件时按钮会高亮；清空输入并把下拉设回“全部”即可恢复完整列表。</li>"
+            "<li>从人物组进入图库时，如果只有人物筛选，再点一次“图库”可取消；有其他筛选条件时会保留人物筛选。</li>"
+            "<li>筛选只影响显示，不会删除或修改原片。</li>"
+            "</ul>",
+        ),
+        "en": (
+            "Filter materials",
+            "<p>Click the filter button beside the flags to open this panel.</p>"
+            "<ul>"
+            "<li>Search by filename, extension or person name; results update as you type.</li>"
+            "<li>Use the dropdown to filter by rated / keep / reject / unmarked.</li>"
+            "<li>The button highlights while a filter is active. Clear the search and set the dropdown back to All to restore the full list.</li>"
+            "<li>When arriving from a people group, clicking Library again clears a person-only filter; other active filters stay.</li>"
+            "<li>Filtering only changes what is shown and never deletes or edits originals.</li>"
+            "</ul>",
+        ),
+    },
+    "people": {
+        "zh": (
+            "人物分组教程",
+            "<p><b>扫描与分组</b></p>"
+            "<ul>"
+            "<li>选择素材根目录后进入“人物”，启用本地人物分组并点击“扫描人物”。识别在本机离线完成，不会上传照片。</li>"
+            "<li>人物组卡片上方显示组内最亮的人脸缩略图，下方显示名称；单击卡片查看组内照片，双击缩略图可回到大图工作台。</li>"
+            "<li>“匹配人脸”可用姓名查找当前照片中相似的人脸并自动命名；也可在大图中点击“人脸”后框选并输入名字。</li>"
+            "<li>相同规范化姓名会复用同一人物组；命名留空会删除该人脸框，只改索引，不改原图。</li>"
+            "</ul>"
+            "<p><b>锁定与重扫</b></p>"
+            "<ul>"
+            "<li>“一键锁定”保护已确认的人物组；重新扫描不会改动锁定组，只会重建未锁定组。</li>"
+            "<li>“一键清除”仅删除未锁定的人物组和人脸框索引，不删除原片、评分或边车文件。</li>"
+            "<li>重新扫描和清除都会更新本地人脸索引，建议先锁定满意的人物组。</li>"
+            "</ul>"
+            "<p><b>归档与数据</b></p>"
+            "<ul>"
+            "<li>“按人物归档到文件夹”会先让你选择目标目录；遇到重名会询问合并、替换或跳过。</li>"
+            "<li>人脸索引数据保存在软件根目录的 LocalFrameData\\faces 中，不会随原图移动。</li>"
+            "</ul>",
+        ),
+        "en": (
+            "People groups tutorial",
+            "<p><b>Scan and group</b></p>"
+            "<ul>"
+            "<li>Choose a source root, open People, enable local people grouping and click Scan people. Recognition runs offline and never uploads photos.</li>"
+            "<li>Each group card shows the brightest face thumbnail above its name. Click a card to view members; double-click a thumbnail to open the workbench.</li>"
+            "<li>Match face finds similar faces in the current photo by name. You can also click Face in the workbench, draw a box and name it.</li>"
+            "<li>Normalized equal names reuse one group. Leaving a name empty deletes that face box from the index only, never the original file.</li>"
+            "</ul>"
+            "<p><b>Lock and rescan</b></p>"
+            "<ul>"
+            "<li>Lock protects confirmed groups. Rescan keeps locked groups and rebuilds only unlocked ones.</li>"
+            "<li>Clear removes unlocked groups and face indexes only; originals, ratings and sidecars stay untouched.</li>"
+            "</ul>"
+            "<p><b>Archive and data</b></p>"
+            "<ul>"
+            "<li>Archive by person asks for a destination first and prompts for merge, replace or skip on conflicts.</li>"
+            "<li>Face indexes live under LocalFrameData\\faces beside the app and are not moved with photos.</li>"
+            "</ul>",
+        ),
+    },
+}
+
+
+def tutorial_content(topic, english=False):
+    entry = TUTORIALS.get(topic, TUTORIALS["navigation"])
+    return entry["en" if english else "zh"]
+
+
+class HelpButton(QPushButton):
+    """Small circular question mark that opens the matching tutorial."""
+
+    def __init__(self, parent, topic):
+        super().__init__("?", parent)
+        self.topic = topic
+        self.setObjectName("helpDot")
+        self.setFixedSize(22, 22)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setToolTip("查看使用教程" if getattr(parent, "language", "zh") != "en" else "Open tutorial")
+        self.setAccessibleName(self.toolTip())
+        self.setProperty("helpTopic", topic)
+
+
+def make_help_button(host, topic, parent=None):
+    button = HelpButton(parent if parent is not None else host, topic)
+    en = getattr(host, "language", "zh") == "en"
+    button.setToolTip("Open tutorial" if en else "查看使用教程")
+    button.setAccessibleName(button.toolTip())
+    button.clicked.connect(lambda _checked=False, h=host, t=topic: show_tutorial(h, t))
+    return button
+
+
+def show_tutorial(host, topic):
+    dialog = TutorialDialog(host, topic)
+    return dialog.exec()
+
+
+class TutorialDialog(QDialog):
+    """Scrollable, topic-specific usage guide."""
+
+    def __init__(self, host, topic):
+        super().__init__(host)
+        self.host = host
+        self.topic = topic
+        en = host.language == "en"
+        title, body = tutorial_content(topic, en)
+        self.setWindowTitle(f"{title} · LocalFrame")
+        self.resize(600, 520)
+        self.setMinimumSize(480, 360)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 20, 24, 16)
+        layout.setSpacing(12)
+        heading = QLabel(title)
+        heading.setObjectName("title")
+        layout.addWidget(heading)
+        self.body_label = QLabel(body)
+        self.body_label.setObjectName("muted")
+        self.body_label.setWordWrap(True)
+        self.body_label.setTextFormat(Qt.TextFormat.RichText)
+        self.body_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.LinksAccessibleByMouse
+        )
+        self.body_label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.body_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: 0; }")
+        scroll.setWidget(self.body_label)
+        layout.addWidget(scroll, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        self.close_button = buttons.button(QDialogButtonBox.StandardButton.Close)
+        self.close_button.setText("Close" if en else "关闭")
+        layout.addWidget(buttons)
 
 
 class UpdateProgressDialog(QDialog):
@@ -791,108 +1038,280 @@ class SettingsDialog(QDialog):
         super().__init__(host)
         self.host = host
         self.draft = PreviewPreferences(host.prefs)
-        self.setWindowTitle("Settings · LocalFrame" if host.language == "en" else "设置 · LocalFrame")
-        self.setMinimumWidth(464)
+        en = host.language == "en"
+        self._en = en
+        self.setWindowTitle("Settings · LocalFrame" if en else "设置 · LocalFrame")
+        self.resize(900, 720)
+        self.setMinimumSize(780, 600)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 16)
+        layout.setContentsMargins(22, 18, 22, 16)
         layout.setSpacing(12)
-        title = QLabel("Photo culling" if host.language == "en" else "本地选片")
+        header = QHBoxLayout(); header.setContentsMargins(0, 0, 0, 0)
+        title = QLabel("Settings" if en else "设置")
         title.setObjectName("title")
-        layout.addWidget(title)
-        form = QFormLayout()
-        form.setHorizontalSpacing(18)
-        form.setVerticalSpacing(12)
-        layout.addLayout(form)
+        header.addWidget(title); header.addStretch()
+        layout.addLayout(header)
+
+        body = QHBoxLayout(); body.setContentsMargins(0, 0, 0, 0); body.setSpacing(16)
+        layout.addLayout(body, 1)
+        self.category_panel = QFrame(); self.category_panel.setObjectName("settingsNav"); self.category_panel.setFixedWidth(156)
+        self.category_layout = QVBoxLayout(self.category_panel); self.category_layout.setContentsMargins(8, 8, 8, 8); self.category_layout.setSpacing(6)
+        body.addWidget(self.category_panel)
+        self.stack = QStackedWidget(); self.stack.setObjectName("settingsStack")
+        body.addWidget(self.stack, 1)
+        self.page_widgets = []
+        self.category_group = QButtonGroup(self); self.category_group.setExclusive(True)
+        self.category_buttons = []
+
+        # ---- Appearance page ----
+        page = self._new_page(
+            "外观" if not en else "Appearance",
+            "主题、强调色与毛玻璃效果会立即预览。" if not en else "Theme, accent color and glass effects preview immediately.",
+        )
         self.theme = QComboBox(); self.theme.addItems(["跟随系统", "浅色", "深色"] if host.language == "zh" else ["System", "Light", "Dark"])
-        self.theme.setCurrentIndex({"auto":0,"light":1,"dark":2}.get(host.prefs.value("theme", "auto"), 0))
-        form.addRow("主题" if host.language == "zh" else "Theme", self.theme)
-        self.accent_base=str(host.prefs.value("accentBase",host.prefs.value("accent","#586fe8")))
-        h,s,l,_=QColor(self.accent_base).getHslF(); self._hue_base=round((h if h>=0 else .6)*360)%360; self._sat_base=int(host.prefs.value("accentSaturation",round(s*100))); self._light_base=int(host.prefs.value("accentLightness",round(l*100)))
-        palette_box=QFrame(); palette_box.setObjectName("subpanel"); palette_layout=QVBoxLayout(palette_box); palette_layout.setContentsMargins(12,10,12,10); palette_layout.setSpacing(8)
-        palette_grid=QGridLayout(); palette_grid.setSpacing(7); self.accent_swatches=[]
-        swatch_values=["#586fe8","#2878d0","#1b9b91","#39a66b","#d59c24","#e26b42","#dc4d69","#c14bb0","#845ed2","#586579","#263b65","#222936"]
-        for index,value in enumerate(swatch_values):
-            swatch=QPushButton(); swatch.setObjectName("accentSwatch"); swatch.setFixedSize(30,28); swatch.setCheckable(True); swatch.setProperty("swatchColor",value); swatch.setStyleSheet(f"QPushButton#accentSwatch {{ background:{value}; border:2px solid transparent; border-radius:7px; padding:0; min-height:24px; }}"); swatch.setAccessibleName(value); swatch.setToolTip(value.upper()); swatch.clicked.connect(lambda checked=False,c=value:self.choose_accent_base(c)); palette_grid.addWidget(swatch,index//6,index%6); self.accent_swatches.append(swatch)
+        self.theme.setCurrentIndex({"auto": 0, "light": 1, "dark": 2}.get(host.prefs.value("theme", "auto"), 0))
+        page.addWidget(self._row("主题" if not en else "Theme", "选择跟随系统、浅色或深色界面。" if not en else "Follow the system, or force light or dark mode.", self.theme, control_width=260))
+
+        self.accent_base = str(host.prefs.value("accentBase", host.prefs.value("accent", "#586fe8")))
+        h, s, l, _ = QColor(self.accent_base).getHslF()
+        self._hue_base = round((h if h >= 0 else .6) * 360) % 360
+        self._sat_base = int(host.prefs.value("accentSaturation", round(s * 100)))
+        self._light_base = int(host.prefs.value("accentLightness", round(l * 100)))
+        palette_box = QFrame(); palette_box.setObjectName("subpanel")
+        palette_layout = QVBoxLayout(palette_box); palette_layout.setContentsMargins(12, 12, 12, 12); palette_layout.setSpacing(10)
+        palette_grid = QGridLayout(); palette_grid.setSpacing(8); self.accent_swatches = []
+        swatch_values = ["#586fe8", "#2878d0", "#1b9b91", "#39a66b", "#d59c24", "#e26b42", "#dc4d69", "#c14bb0", "#845ed2", "#586579", "#263b65", "#222936"]
+        for index, value in enumerate(swatch_values):
+            swatch = QPushButton(); swatch.setObjectName("accentSwatch"); swatch.setFixedSize(32, 30); swatch.setCheckable(True)
+            swatch.setCursor(Qt.CursorShape.PointingHandCursor); swatch.setProperty("swatchColor", value)
+            swatch.setStyleSheet(f"QPushButton#accentSwatch {{ background:{value}; border:2px solid transparent; border-radius:8px; padding:0; min-height:26px; }}")
+            swatch.setAccessibleName(value); swatch.setToolTip(value.upper())
+            swatch.clicked.connect(lambda checked=False, c=value: self.choose_accent_base(c))
+            palette_grid.addWidget(swatch, index // 6, index % 6); self.accent_swatches.append(swatch)
         palette_layout.addLayout(palette_grid)
-        self.spectrum=QWidget(); self.spectrum.setObjectName("hueSpectrum"); self.spectrum.setFixedHeight(22); self.spectrum.setToolTip("色相色谱 / Hue spectrum"); self.spectrum.setStyleSheet("QWidget#hueSpectrum { border:1px solid rgba(120,135,160,100); border-radius:7px; background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #ff0000,stop:.167 #ffff00,stop:.333 #00ff00,stop:.5 #00ffff,stop:.667 #0000ff,stop:.833 #ff00ff,stop:1 #ff0000); }"); self.spectrum.installEventFilter(self); palette_layout.addWidget(self.spectrum)
-        sample_row=QHBoxLayout(); sample_row.setContentsMargins(0,0,0,0); sample_row.addWidget(QLabel("强调色" if host.language=="zh" else "Accent")); sample_row.addStretch(); self.accent_hex=QLabel(); self.accent_hex.setObjectName("pill"); self.accent_preview=GlowButton(); self.accent_preview.setMinimumWidth(70); self.accent_preview.setMaximumWidth(110); sample_row.addWidget(self.accent_hex); sample_row.addWidget(self.accent_preview); palette_layout.addLayout(sample_row)
-        self.hue=QSlider(Qt.Orientation.Horizontal); self.hue.setRange(-180,180); self.hue.setValue(int(host.prefs.value("accentHue",0)))
-        self.saturation=QSlider(Qt.Orientation.Horizontal); self.saturation.setRange(0,100); self.saturation.setValue(int(host.prefs.value("accentSaturation",self._sat_base)))
-        self.lightness=QSlider(Qt.Orientation.Horizontal); self.lightness.setRange(0,100); self.lightness.setValue(int(host.prefs.value("accentLightness",self._light_base)))
-        for key,label,control in (("lightness","明度" if host.language=="zh" else "Lightness",self.lightness),("hue","色相" if host.language=="zh" else "Hue",self.hue),("saturation","鲜艳度" if host.language=="zh" else "Vividness",self.saturation)):
-            value_label=QLabel(); value_label.setObjectName("muted"); value_label.setFixedWidth(48); control.setTracking(True); palette_layout.addWidget(self._color_slider_row(label,control,value_label)); control.valueChanged.connect(lambda _=0:self.update_accent_preview()); setattr(self,key+"_value",value_label)
-        form.addRow("强调色" if host.language=="zh" else "Accent color",palette_box)
-        self.glass = QSlider(Qt.Orientation.Horizontal); self.glass.setRange(0,100); self.glass.setValue(int(host.prefs.value("glass",55)))
-        form.addRow("毛玻璃强度" if host.language == "zh" else "Glass strength", self.glass)
-        self.motion = QComboBox(); self.motion.addItems(["完整 · 错开淡入", "精简 · 即时状态", "关闭装饰动效"] if host.language == "zh" else ["Full · staggered fade", "Reduced · instant feedback", "Off"])
-        self.motion.setCurrentIndex({"full":0,"reduced":1,"off":2}.get(host.prefs.value("motion", "full"),0))
-        form.addRow("动效" if host.language == "zh" else "Motion", self.motion)
-        self.shortcut = QComboBox(); self.shortcut.addItems(["LocalFrame 默认", "Ctrl+数字"] if host.language == "zh" else ["LocalFrame default", "Ctrl + number"])
-        self.shortcut.setCurrentIndex(1 if host.prefs.value("shortcuts","classic")=="lightroom" else 0)
-        form.addRow("快捷键预设" if host.language == "zh" else "Shortcut preset", self.shortcut)
-        self.thumb = QSlider(Qt.Orientation.Horizontal); self.thumb.setRange(72,160); self.thumb.setSingleStep(8); self.thumb.setValue(int(host.prefs.value("thumbnail",104)))
-        form.addRow("胶片缩略图" if host.language == "zh" else "Filmstrip thumbnails", self.thumb)
-        self.fit = QComboBox(); self.fit.addItems(["完整显示（适应）", "裁切铺满（填充）"] if host.language == "zh" else ["Fit entire photo", "Fill and crop"])
-        self.fit.setCurrentIndex(1 if host.prefs.value("fitMode","fit")=="fill" else 0)
-        form.addRow("默认预览" if host.language == "zh" else "Default preview", self.fit)
-        self.face_precision = QSlider(Qt.Orientation.Horizontal)
-        self.face_precision.setRange(0, 100)
+        self.spectrum = QWidget(); self.spectrum.setObjectName("hueSpectrum"); self.spectrum.setFixedHeight(24)
+        self.spectrum.setToolTip("色相色谱 / Hue spectrum")
+        self.spectrum.setStyleSheet("QWidget#hueSpectrum { border:1px solid rgba(120,135,160,100); border-radius:8px; background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #ff0000,stop:.167 #ffff00,stop:.333 #00ff00,stop:.5 #00ffff,stop:.667 #0000ff,stop:.833 #ff00ff,stop:1 #ff0000); }")
+        self.spectrum.installEventFilter(self); palette_layout.addWidget(self.spectrum)
+        sample_row = QHBoxLayout(); sample_row.setContentsMargins(0, 0, 0, 0); sample_row.setSpacing(10)
+        sample_row.addWidget(QLabel("强调色" if not en else "Accent")); sample_row.addStretch()
+        self.accent_hex = QLabel(); self.accent_hex.setObjectName("pill")
+        self.accent_preview = GlowButton(); self.accent_preview.setMinimumWidth(74); self.accent_preview.setMaximumWidth(112)
+        sample_row.addWidget(self.accent_hex); sample_row.addWidget(self.accent_preview); palette_layout.addLayout(sample_row)
+        self.hue = QSlider(Qt.Orientation.Horizontal); self.hue.setRange(-180, 180); self.hue.setValue(int(host.prefs.value("accentHue", 0)))
+        self.saturation = QSlider(Qt.Orientation.Horizontal); self.saturation.setRange(0, 100); self.saturation.setValue(int(host.prefs.value("accentSaturation", self._sat_base)))
+        self.lightness = QSlider(Qt.Orientation.Horizontal); self.lightness.setRange(0, 100); self.lightness.setValue(int(host.prefs.value("accentLightness", self._light_base)))
+        for key, label, control in (("lightness", "明度" if not en else "Lightness", self.lightness), ("hue", "色相" if not en else "Hue", self.hue), ("saturation", "鲜艳度" if not en else "Vividness", self.saturation)):
+            value_label = QLabel(); value_label.setObjectName("muted"); value_label.setFixedWidth(48)
+            palette_layout.addWidget(self._color_slider_row(label, control, value_label))
+            setattr(self, key + "_value", value_label)
+        page.addWidget(self._row("强调色" if not en else "Accent color", "从预设色板选择，或拖动滑块微调。" if not en else "Choose a preset swatch or fine-tune with the sliders.", palette_box, stacked=True))
+
+        self.glass = QSlider(Qt.Orientation.Horizontal); self.glass.setRange(0, 100); self.glass.setValue(int(host.prefs.value("glass", 55)))
+        glass_row, self.glass_value = self._slider_with_value(self.glass, "%")
+        page.addWidget(self._row("毛玻璃强度" if not en else "Glass strength", "控制侧栏与面板的半透明质感。" if not en else "Controls the translucent glass effect on panels.", glass_row, control_width=280))
+        page.addStretch(1)
+
+        # ---- Browsing page ----
+        page = self._new_page(
+            "浏览与操作" if not en else "Browsing & controls",
+            "调整动效、快捷键、胶片栏和启动行为。" if not en else "Tune motion, shortcuts, filmstrip and startup behavior.",
+        )
+        self.motion = QComboBox(); self.motion.addItems(["完整 · 错开淡入", "精简 · 即时状态", "关闭装饰动效"] if not en else ["Full · staggered fade", "Reduced · instant feedback", "Off"])
+        self.motion.setCurrentIndex({"full": 0, "reduced": 1, "off": 2}.get(host.prefs.value("motion", "full"), 0))
+        page.addWidget(self._row("动效" if not en else "Motion", "选择界面动画的丰富程度。" if not en else "Choose how much interface motion to use.", self.motion, control_width=260))
+        self.shortcut = QComboBox(); self.shortcut.addItems(["LocalFrame 默认", "Ctrl+数字"] if not en else ["LocalFrame default", "Ctrl + number"])
+        self.shortcut.setCurrentIndex(1 if host.prefs.value("shortcuts", "classic") == "lightroom" else 0)
+        page.addWidget(self._row("快捷键预设" if not en else "Shortcut preset", "大图工作台中的数字键 1–5 在两种预设下都可直接评分。" if not en else "Number keys 1–5 rate directly in the workbench under either preset.", self.shortcut, control_width=260))
+        self.thumb = QSlider(Qt.Orientation.Horizontal); self.thumb.setRange(72, 160); self.thumb.setSingleStep(8); self.thumb.setValue(int(host.prefs.value("thumbnail", 104)))
+        thumb_row, self.thumb_value = self._slider_with_value(self.thumb, " px")
+        page.addWidget(self._row("胶片缩略图" if not en else "Filmstrip thumbnails", "调整底部胶片栏缩略图的显示大小。" if not en else "Changes thumbnail size in the bottom filmstrip.", thumb_row, control_width=280))
+        self.fit = QComboBox(); self.fit.addItems(["完整显示（适应）", "裁切铺满（填充）"] if not en else ["Fit entire photo", "Fill and crop"])
+        self.fit.setCurrentIndex(1 if host.prefs.value("fitMode", "fit") == "fill" else 0)
+        page.addWidget(self._row("默认预览" if not en else "Default preview", "大图默认完整显示，或裁切铺满预览区。" if not en else "Show the full photo by default, or fill and crop.", self.fit, control_width=260))
+        self.auto = QCheckBox("启用" if not en else "Enabled")
+        self.auto.setChecked(host.prefs.value("autoScan", True, type=bool))
+        self.auto.setAccessibleName("启动时自动扫描上次素材目录" if not en else "Scan the last folder on startup")
+        page.addWidget(self._row("启动行为" if not en else "Startup", "打开软件时自动扫描上次使用的素材目录。" if not en else "Scan the last used source folder when LocalFrame starts.", self.auto, control_width=260))
+        page.addStretch(1)
+
+        # ---- Face page ----
+        page = self._new_page(
+            "人物识别" if not en else "Face recognition",
+            "以下参数只影响后续识别和重新扫描，不改动已锁定人物组。" if not en else "These settings affect future scans only and never change locked groups.",
+        )
+        self.face_precision = QSlider(Qt.Orientation.Horizontal); self.face_precision.setRange(0, 100)
         self.face_precision.setValue(int(host.prefs.value("facePrecision", 50)))
         self.face_precision.setToolTip("数值越高，自动归组越保守；只影响后续识别和重新扫描，不改动已锁定分组。")
         precision_row, self.face_precision_value = self._slider_with_value(self.face_precision, "%")
-        form.addRow("人脸识别精确度" if host.language == "zh" else "Face match precision", precision_row)
-        self.clothing_strength = QSlider(Qt.Orientation.Horizontal)
-        self.clothing_strength.setRange(0, 100)
+        page.addWidget(self._row("人脸识别精确度" if not en else "Face match precision", "数值越高，自动归组越保守；只影响后续识别和重新扫描。" if not en else "Higher values group faces more conservatively for future scans.", precision_row, control_width=280))
+        self.clothing_strength = QSlider(Qt.Orientation.Horizontal); self.clothing_strength.setRange(0, 100)
         self.clothing_strength.setValue(int(host.prefs.value("clothingStrength", 50)))
         self.clothing_strength.setToolTip("辅助利用衣着颜色提高连续拍摄照片的归组概率；设为 0 可关闭衣物加分。")
         clothing_row, self.clothing_strength_value = self._slider_with_value(self.clothing_strength, "%")
-        form.addRow("衣物辅助识别强度" if host.language == "zh" else "Clothing assistance", clothing_row)
-        self.language = QComboBox(); self.language.addItems(["简体中文", "English"]); self.language.setCurrentIndex(1 if host.language=="en" else 0)
-        form.addRow("界面语言" if host.language == "zh" else "Language", self.language)
-        self.auto = QCheckBox("启动时自动扫描上次素材目录" if host.language == "zh" else "Scan the last folder on startup")
-        self.auto.setChecked(host.prefs.value("autoScan",True,type=bool))
-        form.addRow("启动行为" if host.language == "zh" else "Startup", self.auto)
-        self.version_value = QLabel(f"v{APP_VERSION}")
-        self.version_value.setObjectName("pill")
+        page.addWidget(self._row("衣物辅助识别强度" if not en else "Clothing assistance", "温和利用衣着颜色辅助归组，设为 0 可关闭。" if not en else "Gently use clothing color as grouping assistance; set 0 to disable.", clothing_row, control_width=280))
+        page.addStretch(1)
+
+        # ---- General & about page ----
+        page = self._new_page(
+            "通用与关于" if not en else "General & about",
+            "界面语言、版本、许可证与反馈渠道。" if not en else "Language, version, licenses and feedback contact.",
+        )
+        self.language = QComboBox(); self.language.addItems(["简体中文", "English"]); self.language.setCurrentIndex(1 if host.language == "en" else 0)
+        page.addWidget(self._row("界面语言" if not en else "Language", "切换软件界面语言。" if not en else "Switch the interface language.", self.language, control_width=260))
+
+        feedback_control = QWidget(); feedback_layout = QHBoxLayout(feedback_control)
+        feedback_layout.setContentsMargins(0, 0, 0, 0); feedback_layout.setSpacing(10)
+        self.feedback_qq_label = QLabel("QQ：2056827535"); self.feedback_qq_label.setObjectName("pill")
+        self.feedback_qq_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.copy_qq_button = QPushButton("复制 QQ" if not en else "Copy QQ"); self.copy_qq_button.setObjectName("quiet")
+        self.copy_qq_button.clicked.connect(self._copy_feedback_qq)
+        feedback_layout.addWidget(self.feedback_qq_label); feedback_layout.addStretch(); feedback_layout.addWidget(self.copy_qq_button)
+        page.addWidget(self._row("反馈与联系" if not en else "Feedback & contact", "遇到问题或有建议，欢迎通过 QQ 联系作者。" if not en else "Found a bug or have a suggestion? Contact the author on QQ.", feedback_control, control_width=280))
+
+        self.version_value = QLabel(f"v{APP_VERSION}"); self.version_value.setObjectName("pill")
         self.version_value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        form.addRow("当前版本" if host.language == "zh" else "Version", self.version_value)
-        self.author_value = QLabel(APP_AUTHOR)
-        self.author_value.setObjectName("pill")
+        page.addWidget(self._row("当前版本" if not en else "Version", "LocalFrame 桌面选片工具。" if not en else "LocalFrame desktop photo culling tool.", self.version_value, control_width=260))
+        self.author_value = QLabel(APP_AUTHOR); self.author_value.setObjectName("pill")
         self.author_value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        form.addRow("作品签名" if host.language == "zh" else "Signature", self.author_value)
-        license_row = QWidget()
-        license_layout = QHBoxLayout(license_row)
-        license_layout.setContentsMargins(0, 0, 0, 0)
-        license_layout.setSpacing(10)
-        self.license_value = QLabel(APP_LICENSE)
-        self.license_value.setObjectName("pill")
-        self.about_button = QPushButton("关于 / 许可证" if host.language == "zh" else "About / licenses")
-        self.about_button.setObjectName("quiet")
+        page.addWidget(self._row("作品签名" if not en else "Signature", "软件作者签名。" if not en else "Author signature.", self.author_value, control_width=260))
+        license_row = QWidget(); license_layout = QHBoxLayout(license_row); license_layout.setContentsMargins(0, 0, 0, 0); license_layout.setSpacing(10)
+        self.license_value = QLabel(APP_LICENSE); self.license_value.setObjectName("pill")
+        self.about_button = QPushButton("关于 / 许可证" if not en else "About / licenses"); self.about_button.setObjectName("quiet")
         self.about_button.clicked.connect(self._show_about)
-        license_layout.addWidget(self.license_value)
-        license_layout.addStretch()
-        license_layout.addWidget(self.about_button)
-        form.addRow("许可证" if host.language == "zh" else "License", license_row)
-        self.note = QLabel("数据与设置保存在软件目录的 LocalFrameData 文件夹，不会写入或移动照片。" if host.language == "zh" else "Data and settings are stored in LocalFrameData beside the app; photos are never changed.")
+        license_layout.addWidget(self.license_value); license_layout.addStretch(); license_layout.addWidget(self.about_button)
+        page.addWidget(self._row("许可证" if not en else "License", "GPL-3.0；模型和第三方组件许可见“关于 / 许可证”。" if not en else "GPL-3.0; model and third-party notices are under About / licenses.", license_row, control_width=280))
+        page.addStretch(1)
+
+        for index, (zh, other) in enumerate((("外观", "Appearance"), ("浏览与操作", "Browsing"), ("人物识别", "Face"), ("通用与关于", "About"))):
+            button = QPushButton(zh if not en else other); button.setObjectName("settingsCategory"); button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor); button.setMinimumHeight(38)
+            self.category_group.addButton(button, index); self.category_layout.addWidget(button)
+            self.category_buttons.append(button)
+            button.clicked.connect(lambda checked=False, i=index: self.stack.setCurrentIndex(i))
+        self.category_layout.addStretch(1)
+        self.category_buttons[0].setChecked(True); self.stack.setCurrentIndex(0)
+
+        self.note = QLabel("更改立即预览；点击“应用”保存。数据与设置保存在 LocalFrameData。" if not en else "Changes preview immediately; Apply saves them. Data and settings stay in LocalFrameData.")
         self.note.setObjectName("muted"); self.note.setWordWrap(True); layout.addWidget(self.note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Apply | QDialogButtonBox.StandardButton.Cancel)
-        self.apply_button = buttons.button(QDialogButtonBox.StandardButton.Apply)
-        self.cancel_button = buttons.button(QDialogButtonBox.StandardButton.Cancel)
+        self.apply_button = buttons.button(QDialogButtonBox.StandardButton.Apply); self.apply_button.setObjectName("primaryCompact")
+        self.cancel_button = buttons.button(QDialogButtonBox.StandardButton.Cancel); self.cancel_button.setObjectName("quiet")
         self.apply_button.clicked.connect(self._commit)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
         self.update_accent_preview(initial=True)
         self.host.prefs = self.draft
-        for widget in (self.theme,self.glass,self.motion,self.shortcut,self.thumb,self.fit,self.face_precision,self.clothing_strength,self.language,self.auto):
-            signal = widget.valueChanged if isinstance(widget,QSlider) else widget.stateChanged if isinstance(widget,QCheckBox) else widget.currentIndexChanged
+        self._sliders = [self.glass, self.thumb, self.face_precision, self.clothing_strength, self.hue, self.saturation, self.lightness]
+        for slider in self._sliders:
+            slider.setTracking(True)
+            slider.setCursor(Qt.CursorShape.PointingHandCursor)
+            slider.setMinimumHeight(24)
+        for widget in (self.theme, self.motion, self.shortcut, self.fit, self.language, self.auto):
+            signal = widget.stateChanged if isinstance(widget, QCheckBox) else widget.currentIndexChanged
             signal.connect(self.apply_live)
+        for slider in (self.glass, self.thumb, self.face_precision, self.clothing_strength):
+            slider.valueChanged.connect(self._slider_changed)
+            slider.sliderReleased.connect(self._flush_slider)
+        for slider in (self.hue, self.saturation, self.lightness):
+            slider.valueChanged.connect(self._color_slider_changed)
+            slider.sliderReleased.connect(self._flush_slider)
         self._update_actions()
-        self._refresh_swatch_borders(getattr(host,"_dark_theme",False))
+        self._refresh_swatch_borders(getattr(host, "_dark_theme", False))
+
+    def _new_page(self, title, hint):
+        scroll = QScrollArea(); scroll.setObjectName("settingsPage"); scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame); scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget(); content.setObjectName("settingsPageContent")
+        layout = QVBoxLayout(content); layout.setContentsMargins(4, 2, 12, 8); layout.setSpacing(14)
+        heading = QLabel(title); heading.setObjectName("settingsPageTitle"); layout.addWidget(heading)
+        if hint:
+            hint_label = QLabel(hint); hint_label.setObjectName("settingsPageHint"); hint_label.setWordWrap(True); layout.addWidget(hint_label)
+        scroll.setWidget(content); self.stack.addWidget(scroll); self.page_widgets.append(scroll)
+        return layout
+
+    def _row(self, title, hint, control, control_width=260, stacked=False):
+        frame = QFrame(); frame.setObjectName("settingsRow")
+        if stacked:
+            box = QVBoxLayout(frame); box.setContentsMargins(16, 14, 16, 14); box.setSpacing(12)
+            text_box = QVBoxLayout(); text_box.setSpacing(4)
+            title_label = QLabel(title); title_label.setObjectName("settingsRowTitle"); title_label.setWordWrap(True); text_box.addWidget(title_label)
+            if hint:
+                hint_label = QLabel(hint); hint_label.setObjectName("settingsRowHint"); hint_label.setWordWrap(True); text_box.addWidget(hint_label)
+            box.addLayout(text_box); box.addWidget(control)
+        else:
+            box = QHBoxLayout(frame); box.setContentsMargins(16, 14, 16, 14); box.setSpacing(18)
+            text_box = QVBoxLayout(); text_box.setSpacing(4)
+            title_label = QLabel(title); title_label.setObjectName("settingsRowTitle"); title_label.setWordWrap(True); text_box.addWidget(title_label)
+            if hint:
+                hint_label = QLabel(hint); hint_label.setObjectName("settingsRowHint"); hint_label.setWordWrap(True); text_box.addWidget(hint_label)
+            box.addLayout(text_box, 1)
+            holder = QWidget(); holder.setFixedWidth(control_width)
+            holder_layout = QHBoxLayout(holder); holder_layout.setContentsMargins(0, 0, 0, 0); holder_layout.setSpacing(0)
+            holder_layout.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
+            box.addWidget(holder, 0, Qt.AlignmentFlag.AlignVCenter)
+        return frame
 
     def _show_about(self):
         AboutDialog(self.host).exec()
 
+    def _copy_feedback_qq(self):
+        QApplication.clipboard().setText("2056827535")
+        original = "复制 QQ" if self.host.language == "zh" else "Copy QQ"
+        self.copy_qq_button.setText("已复制" if self.host.language == "zh" else "Copied")
+        button = self.copy_qq_button
+        def restore():
+            try:
+                button.setText(original)
+            except RuntimeError:
+                pass
+        QTimer.singleShot(1400, restore)
+
+    def _slider_dragging(self):
+        return any(slider.isSliderDown() for slider in getattr(self, "_sliders", ()))
+
+    def _slider_changed(self, *_):
+        # While the mouse is down, skip rebuilding the whole app stylesheet so
+        # the slider handle moves smoothly; values are applied on release.
+        if self._slider_dragging():
+            return
+        self._flush_slider()
+
+    def _color_slider_changed(self, *_):
+        self.update_accent_preview(apply_global=False)
+        if self._slider_dragging():
+            return
+        self._flush_slider()
+
+    def _flush_slider(self, *_):
+        self.apply_live()
+
+    def _accent_color(self):
+        return adjusted_accent_color(self.accent_base, self.hue.value(), self.saturation.value(), self.lightness.value()).name()
+
+    def _collect_values(self):
+        return {
+            "theme": ["auto", "light", "dark"][self.theme.currentIndex()],
+            "glass": self.glass.value(),
+            "motion": ["full", "reduced", "off"][self.motion.currentIndex()],
+            "shortcuts": ["classic", "lightroom"][self.shortcut.currentIndex()],
+            "thumbnail": self.thumb.value(),
+            "fitMode": ["fit", "fill"][self.fit.currentIndex()],
+            "facePrecision": self.face_precision.value(),
+            "clothingStrength": self.clothing_strength.value(),
+            "language": ["zh", "en"][self.language.currentIndex()],
+            "autoScan": self.auto.isChecked(),
+            "accentBase": self.accent_base,
+            "accentHue": self.hue.value(),
+            "accentSaturation": self.saturation.value(),
+            "accentLightness": self.lightness.value(),
+            "accent": self._accent_color(),
+        }
+
     def _commit(self):
+        self.update_accent_preview(apply_global=False)
+        self.draft.pending.update(self._collect_values())
         self.draft.commit()
         en = self.host.language == "en"
         if self.draft.saved.status() == QSettings.Status.NoError:
@@ -913,51 +1332,62 @@ class SettingsDialog(QDialog):
             self.host.apply_preferences()
         super().done(result)
 
-    def _color_slider_row(self,label,control,value_label):
-        row=QWidget(); layout=QHBoxLayout(row); layout.setContentsMargins(0,0,0,0); layout.setSpacing(8); name=QLabel(label); name.setMinimumWidth(100); layout.addWidget(name); layout.addWidget(control,1); layout.addWidget(value_label); return row
+    def _color_slider_row(self, label, control, value_label):
+        row = QWidget(); layout = QHBoxLayout(row); layout.setContentsMargins(0, 0, 0, 0); layout.setSpacing(8)
+        name = QLabel(label); name.setMinimumWidth(52); layout.addWidget(name); layout.addWidget(control, 1); layout.addWidget(value_label)
+        return row
 
     def _slider_with_value(self, control, suffix=""):
-        row = QWidget()
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
+        row = QWidget(); layout = QHBoxLayout(row); layout.setContentsMargins(0, 0, 0, 0); layout.setSpacing(10)
         layout.addWidget(control, 1)
-        value = QLabel(f"{control.value()}{suffix}")
-        value.setObjectName("muted")
-        value.setFixedWidth(42)
+        value = QLabel(f"{control.value()}{suffix}"); value.setObjectName("muted"); value.setFixedWidth(48)
         value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(value)
         control.valueChanged.connect(lambda v: value.setText(f"{v}{suffix}"))
         return row, value
 
-    def choose_accent_base(self,color):
-        self.accent_base=color; h,s,l,_=QColor(color).getHslF(); self._hue_base=round((h if h>=0 else .6)*360)%360; self._sat_base=round(s*100); self._light_base=round(l*100)
-        for control,value in ((self.hue,0),(self.saturation,self._sat_base),(self.lightness,self._light_base)): control.blockSignals(True); control.setValue(value); control.blockSignals(False)
+    def choose_accent_base(self, color):
+        self.accent_base = color; h, s, l, _ = QColor(color).getHslF()
+        self._hue_base = round((h if h >= 0 else .6) * 360) % 360; self._sat_base = round(s * 100); self._light_base = round(l * 100)
+        for control, value in ((self.hue, 0), (self.saturation, self._sat_base), (self.lightness, self._light_base)):
+            control.blockSignals(True); control.setValue(value); control.blockSignals(False)
         self.update_accent_preview()
 
-    def eventFilter(self,obj,event):
-        if obj is getattr(self,"spectrum",None) and event.type() in (QEvent.Type.MouseButtonPress,QEvent.Type.MouseMove):
-            if event.type()==QEvent.Type.MouseButtonPress or event.buttons() & Qt.MouseButton.LeftButton:
-                x=max(0,min(obj.width()-1,event.position().x())); hue=round(x/max(1,obj.width()-1)*360)%360; self.accent_base=QColor.fromHslF(hue/360,self.saturation.value()/100,self.lightness.value()/100).name(); self._hue_base=hue; self._sat_base=self.saturation.value(); self._light_base=self.lightness.value(); self.hue.setValue(0); self.update_accent_preview(); return True
-        return super().eventFilter(obj,event)
+    def eventFilter(self, obj, event):
+        if obj is getattr(self, "spectrum", None) and event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseMove):
+            if event.type() == QEvent.Type.MouseButtonPress or event.buttons() & Qt.MouseButton.LeftButton:
+                x = max(0, min(obj.width() - 1, event.position().x()))
+                hue = round(x / max(1, obj.width() - 1) * 360) % 360
+                self.accent_base = QColor.fromHslF(hue / 360, self.saturation.value() / 100, self.lightness.value() / 100).name()
+                self._hue_base = hue; self._sat_base = self.saturation.value(); self._light_base = self.lightness.value()
+                self.hue.setValue(0); self.update_accent_preview(); return True
+        return super().eventFilter(obj, event)
 
-    def update_accent_preview(self,*_,initial=False):
-        color=adjusted_accent_color(self.accent_base,self.hue.value(),self.saturation.value(),self.lightness.value()); self.accent_preview.setText("示例" if self.host.language=="zh" else "Sample"); self.accent_preview.setStyleSheet(f"QPushButton {{ background:{color.name()}; color:{accent_foreground(color.name())}; border:1px solid {color.name()}; }}"); self.accent_hex.setText(color.name().upper()); self.hue_value.setText(f"{self.hue.value():+d}°"); self.saturation_value.setText(f"{self.saturation.value()}%"); self.lightness_value.setText(f"{self.lightness.value()}%")
-        for swatch in self.accent_swatches: swatch.setChecked(str(swatch.property("swatchColor")).lower()==self.accent_base.lower())
-        if not initial:
-            self.draft.pending.update(accentBase=self.accent_base, accentHue=self.hue.value(), accentSaturation=self.saturation.value(), accentLightness=self.lightness.value(), accent=color.name())
-            self.host.apply_preferences()
-            self._refresh_swatch_borders(self.host._dark_theme)
-            self._update_actions()
-
-    def _refresh_swatch_borders(self,dark):
+    def update_accent_preview(self, *_, initial=False, apply_global=True):
+        color = self._accent_color()
+        self.accent_preview.setText("示例" if self.host.language == "zh" else "Sample")
+        self.accent_preview.setStyleSheet(f"QPushButton {{ background:{color}; color:{accent_foreground(color)}; border:1px solid {color}; }}")
+        self.accent_hex.setText(color.upper())
+        self.hue_value.setText(f"{self.hue.value():+d}°")
+        self.saturation_value.setText(f"{self.saturation.value()}%")
+        self.lightness_value.setText(f"{self.lightness.value()}%")
         for swatch in self.accent_swatches:
-            color=str(swatch.property("swatchColor")); border=("#edf1f8" if dark else "#263445") if swatch.isChecked() else "transparent"
-            swatch.setStyleSheet(f"QPushButton#accentSwatch {{ background:{color}; border:2px solid {border}; border-radius:7px; padding:0; min-height:24px; }}")
+            swatch.setChecked(str(swatch.property("swatchColor")).lower() == self.accent_base.lower())
+        if not initial:
+            self.draft.pending.update(accentBase=self.accent_base, accentHue=self.hue.value(), accentSaturation=self.saturation.value(), accentLightness=self.lightness.value(), accent=color)
+            if apply_global:
+                self.host.apply_preferences()
+                self._refresh_swatch_borders(self.host._dark_theme)
+                self._update_actions()
+
+    def _refresh_swatch_borders(self, dark):
+        for swatch in self.accent_swatches:
+            color = str(swatch.property("swatchColor"))
+            border = ("#edf1f8" if dark else "#263445") if swatch.isChecked() else "transparent"
+            swatch.setStyleSheet(f"QPushButton#accentSwatch {{ background:{color}; border:2px solid {border}; border-radius:8px; padding:0; min-height:26px; }}")
 
     def apply_live(self, *_):
-        values={"theme":["auto","light","dark"][self.theme.currentIndex()],"glass":self.glass.value(),"motion":["full","reduced","off"][self.motion.currentIndex()],"shortcuts":["classic","lightroom"][self.shortcut.currentIndex()],"thumbnail":self.thumb.value(),"fitMode":["fit","fill"][self.fit.currentIndex()],"facePrecision":self.face_precision.value(),"clothingStrength":self.clothing_strength.value(),"language":["zh","en"][self.language.currentIndex()],"autoScan":self.auto.isChecked()}
-        self.draft.pending.update(values)
+        self.draft.pending.update(self._collect_values())
         self.host.apply_preferences()
         self._update_actions()
 
@@ -1404,7 +1834,7 @@ class PersonNavPopup(QFrame):
         self.search.setPlaceholderText("筛选已命名人物…")
         self.search.textChanged.connect(self._apply_filter)
         layout.addWidget(self.search)
-        self.list = QListWidget()
+        self.list = AnimatedList(scroll_step=86)
         self.list.setObjectName("personMenuList")
         self.list.itemClicked.connect(self._choose_item)
         layout.addWidget(self.list, 1)
@@ -1413,7 +1843,7 @@ class PersonNavPopup(QFrame):
         self.empty.setWordWrap(True)
         layout.addWidget(self.empty)
         self.all_button = QPushButton("查看全部人脸分组")
-        self.all_button.setObjectName("quiet")
+        self.all_button.setObjectName("primary")
         self.all_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.all_button.clicked.connect(self._open_all)
         layout.addWidget(self.all_button)
@@ -1813,18 +2243,20 @@ class FaceLibraryWorker(QThread):
                 if self.action == "manual":
                     source_path = str(self.payload["source_path"])
                     box = self.payload["box"]
-                    feature, clothing, model_id = (), (), None
+                    feature, clothing, brightness = (), (), None
                     try:
                         detector, recognizer = face_model_paths()
                         engine = FaceEngine(detector, recognizer).load()
-                        feature, clothing = engine.embed_box(source_path, box)
+                        values = engine.embed_box(source_path, box)
+                        feature, clothing = values[:2]
+                        brightness = float(values[2]) if len(values) > 2 else None
                         model_id = getattr(engine, "model_id", None)
                         if not isinstance(model_id, str):
                             model_id = face_groups.FACE_MODEL_ID
                     except Exception:
                         # A hand-drawn box remains usable even if the model is
                         # temporarily unavailable; it just cannot match yet.
-                        feature, clothing, model_id = (), (), None
+                        feature, clothing, brightness, model_id = (), (), None, None
                     face_id = library.add_manual_face(
                         str(self.payload["key"]),
                         source_path,
@@ -1832,6 +2264,7 @@ class FaceLibraryWorker(QThread):
                         feature=feature,
                         clothing=clothing,
                         model=model_id,
+                        brightness=brightness,
                     )
                     label_result = None
                     manual_name = str(self.payload.get("name") or "").strip()
@@ -2046,33 +2479,78 @@ class PeopleWorker(QThread):
                     )
                 elif self.action == "split":
                     self.selected = lib.split(*self.args)
+                if not self.isInterruptionRequested():
+                    try:
+                        lib.backfill_brightness(cancel=self.isInterruptionRequested)
+                    except Exception:
+                        pass
                 groups = lib.groups()
                 if not any(g.id == self.selected for g in groups):
                     self.selected = groups[0].id if groups else None
-                self.snapshot = groups, self.selected, lib.members(self.selected) if self.selected is not None else []
+                members = lib.members(self.selected) if self.selected is not None else []
+                self.snapshot = groups, self.selected, members, lib.group_covers()
         except Exception as exc:
             self.message = f"人物库不可用：{exc}"
+
+
+def rounded_thumbnail(source, size, radius=14):
+    """Square center-cropped thumbnail with rounded corners."""
+    if isinstance(source, QPixmap):
+        pixmap = source
+    else:
+        pixmap = QPixmap.fromImage(source) if source is not None else QPixmap()
+    size = int(size)
+    if pixmap.isNull() or size <= 0:
+        return QPixmap()
+    scaled = pixmap.scaled(
+        size, size, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    left = max(0, (scaled.width() - size) // 2)
+    top = max(0, (scaled.height() - size) // 2)
+    cropped = scaled.copy(left, top, size, size)
+    output = QPixmap(size, size)
+    output.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(output)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(0, 0, size, size), float(radius), float(radius))
+    painter.setClipPath(path)
+    painter.drawPixmap(0, 0, cropped)
+    painter.end()
+    return output
 
 
 class PersonGroupRow(QWidget):
     selected = Signal(int)
     lockToggled = Signal(int, bool)
+    THUMB_SIZE = 72
 
-    def __init__(self, group_id, text, locked, parent=None):
+    def __init__(self, group_id, text, locked, parent=None, *, display_name=None):
         super().__init__(parent)
         self.group_id = int(group_id)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 3, 10, 3)
-        layout.setSpacing(12)
-        self.label = ElidedLabel(text)
-        self.label.setObjectName("groupRowLabel")
+        self.setObjectName("personGroupCard")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(5, 5, 5, 6)
+        layout.setSpacing(3)
+        self.thumb = QLabel()
+        self.thumb.setObjectName("groupCardThumb")
+        self.thumb.setFixedSize(self.THUMB_SIZE, self.THUMB_SIZE)
+        self.thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.thumb.setPixmap(self._placeholder_pixmap())
+        layout.addWidget(self.thumb, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.label = ElidedLabel(str(display_name if display_name is not None else text))
+        self.label.setObjectName("groupCardName")
+        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.label.setMinimumWidth(0)
-        layout.addWidget(self.label, 1)
+        self.label.setFixedHeight(20)
+        layout.addWidget(self.label)
         self.lock_button = QPushButton("已锁" if locked else "锁定")
         self.lock_button.setObjectName("quiet")
         self.lock_button.setCheckable(True)
         self.lock_button.setChecked(bool(locked))
-        self.lock_button.setFixedHeight(30)
+        self.lock_button.setFixedHeight(28)
         self.lock_button.setFixedWidth(64)
         self.lock_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.lock_button.setStyleSheet(
@@ -2080,7 +2558,8 @@ class PersonGroupRow(QWidget):
             "padding: 0px 4px;"
             "margin: 0px;"
             "min-height: 0px;"
-            "max-height: 30px;"
+            "max-height: 28px;"
+            "height: 28px;"
             "font-size: 12px;"
             "}"
         )
@@ -2089,7 +2568,17 @@ class PersonGroupRow(QWidget):
             if locked else "锁定该组，重新扫描时跳过组内照片。"
         )
         self.lock_button.toggled.connect(self._emit_lock)
-        layout.addWidget(self.lock_button)
+        layout.addWidget(self.lock_button, 0, Qt.AlignmentFlag.AlignHCenter)
+
+    def _placeholder_pixmap(self):
+        pixmap = QPixmap(self.THUMB_SIZE, self.THUMB_SIZE)
+        pixmap.fill(QColor("#2b2e33"))
+        return rounded_thumbnail(pixmap, self.THUMB_SIZE, 14)
+
+    def set_thumbnail(self, source):
+        pixmap = rounded_thumbnail(source, self.THUMB_SIZE, 14)
+        if not pixmap.isNull():
+            self.thumb.setPixmap(pixmap)
 
     def _emit_lock(self, checked):
         self.lock_button.setText("已锁" if checked else "锁定")
@@ -2107,6 +2596,8 @@ class PeopleView(GlassFrame):
     """The card catalog is never repurposed as a face-group model."""
     role = Qt.ItemDataRole.UserRole
     THUMB_SIZE = 112
+    GROUP_COVER_SIZE = 72
+    GROUP_CARD_HEIGHT = 144
 
     def __init__(self, host):
         super().__init__(); self.host = host; self.setObjectName("panel")
@@ -2114,9 +2605,14 @@ class PeopleView(GlassFrame):
         self.worker = None; self.scan_pending = False
         self.fill_snapshot = None; self.fill_timer = QTimer(self, singleShot=True)
         self.group_records = []; self.pending_selected_face_ids = set()
+        self.group_cards = {}; self.cover_images = {}; self.cover_signatures = {}
+        self.cover_queue = []; self.cover_worker = None; self.cover_serial = 0
         self.fill_timer.timeout.connect(self._fill_step)
         box = QVBoxLayout(self); box.setContentsMargins(16,16,16,16); box.setSpacing(10)
-        title = QLabel("人物"); title.setObjectName("title"); box.addWidget(title)
+        title_row = QHBoxLayout(); title_row.setContentsMargins(0, 0, 0, 0); title_row.setSpacing(8)
+        self.title = QLabel("人物"); self.title.setObjectName("title"); title_row.addWidget(self.title)
+        self.title_help_button = make_help_button(host, "people", self); title_row.addWidget(self.title_help_button)
+        title_row.addStretch(); box.addLayout(title_row)
         hint = QLabel("按人脸查看照片；分组不会改动原片或手动人物标签。"); hint.setObjectName("muted"); box.addWidget(hint)
         actions = QHBoxLayout(); actions.setSpacing(8); box.addLayout(actions)
         self.toggle = QCheckBox("启用本地人物分组"); actions.addWidget(self.toggle)
@@ -2148,18 +2644,29 @@ class PeopleView(GlassFrame):
         group_tools.setHorizontalSpacing(4); group_tools.setVerticalSpacing(4)
         for index, button in enumerate((self.scan_button, self.rescan_button,
                                         self.lock_all_button, self.delete_all_button)):
-            button.setObjectName("quiet")
+            primary = button is self.scan_button
+            selector = "primaryCompact" if primary else "quiet"
+            button.setObjectName(selector)
             button.setFixedHeight(26)
             button.setMinimumWidth(56)
             button.setStyleSheet(
-                "QPushButton#quiet {padding: 0px 2px; margin: 0px; "
+                f"QPushButton#{selector} {{padding: 0px 2px; margin: 0px; "
                 "min-height: 24px; max-height: 24px; height: 24px; font-size: 12px;}"
             )
             group_tools.addWidget(button, index // 2, index % 2)
         group_tools.setColumnStretch(0, 1); group_tools.setColumnStretch(1, 1)
         group_layout.addLayout(group_tools)
-        self.groups = SlidingList(); self.groups.setObjectName("groupList")
-        self.groups.setSpacing(2)
+        self.groups = AnimatedSlidingList(scroll_step=96)
+        self.groups.setObjectName("groupList")
+        self.groups.setViewMode(QListWidget.ViewMode.IconMode)
+        self.groups.setFlow(QListWidget.Flow.LeftToRight)
+        self.groups.setWrapping(True)
+        self.groups.setMovement(QListWidget.Movement.Static)
+        self.groups.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.groups.setUniformItemSizes(True)
+        self.groups.setSpacing(0)
+        self.groups.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.groups.setGridSize(QSize(108, self.GROUP_CARD_HEIGHT))
         self.groups.currentIndexChanged.connect(self.group_changed)
         group_layout.addWidget(self.groups, 1)
         columns.addWidget(group_panel)
@@ -2199,10 +2706,12 @@ class PeopleView(GlassFrame):
 
         row = QHBoxLayout(); row.setSpacing(8); box.addLayout(row)
         self.rename = QPushButton("命名…")
+        self.rename.setObjectName("primary")
         self.move_selected = QPushButton("移动到…")
         self.split = QPushButton("拆出所选人脸…")
         self.delete_group = QPushButton("删除分组")
         self.organize_folders = QPushButton("按人物归档到文件夹…")
+        self.organize_folders.setObjectName("primary")
         for button, callback in (
             (self.rename,self.rename_group),
             (self.move_selected,self.move_selected_to_named_group),
@@ -2276,6 +2785,7 @@ class PeopleView(GlassFrame):
         self.group_records = []; self.pending_selected_face_ids = set()
         self.preview_target = None; self.preview_pixmap = None; self.photo.clear(); self.preview_overlay.hide()
         self.reset_thumbs()
+        self.reset_group_covers(clear_cache=True)
         self.groups.blockSignals(True); self.groups.clear(); self.groups.blockSignals(False); self.members.clear(); self.group_count.setText("0")
         if self.worker: self.worker.requestInterruption()
         self.scan_pending = bool(root and self.toggle.isChecked())
@@ -2323,8 +2833,10 @@ class PeopleView(GlassFrame):
             if w.snapshot is not None:
                 self.fill_snapshot = w.snapshot
                 self.pending_selected_face_ids = set(getattr(w, "moved_face_ids", set()))
+                self.reset_group_covers(clear_cache=False)
                 self.groups.blockSignals(True); self.groups.clear(); self.members.clear()
                 self.preview_target = None; self.preview_pixmap = None; self.photo.clear(); self.preview_overlay.hide(); self.reset_thumbs()
+                self._sync_group_grid()
                 self._fill_step()
             organize_report = getattr(w, "organize_report", None)
             if organize_report is not None:
@@ -2333,22 +2845,40 @@ class PeopleView(GlassFrame):
 
     def _fill_step(self):
         if self.fill_snapshot is None or getattr(self.host, "closing", False): return
-        groups, selected, members = self.fill_snapshot
+        groups, selected, members, covers = self.fill_snapshot
         self.group_records = groups
         first_moved_item = None
         start = self.groups.count()
+        grid = self.groups.gridSize()
+        card_size = QSize(max(86, grid.width()), self.GROUP_CARD_HEIGHT)
         for g in groups[start:start + CATALOG_BATCH]:
             name = g.name or "待命名"
             text = f"{name} · #{g.id} · {g.photo_count} 张照片 / {g.face_count} 张人脸"
             item = QListWidgetItem()
             item.setData(self.role, g.id)
             item.setToolTip(text)
-            item.setSizeHint(QSize(0, 54))
-            row = PersonGroupRow(g.id, text, bool(getattr(g, "locked", False)))
+            item.setSizeHint(card_size)
+            row = PersonGroupRow(
+                g.id, text, bool(getattr(g, "locked", False)), display_name=name
+            )
+            row.setToolTip(text)
             row.selected.connect(self.select_group)
             row.lockToggled.connect(self.set_group_locked)
             self.groups.addItem(item)
             self.groups.setItemWidget(item, row)
+            self.group_cards[g.id] = row
+            cover = covers.get(g.id) if isinstance(covers, dict) else None
+            signature = (getattr(cover, "id", None), int(g.face_count), int(g.photo_count))
+            if self.cover_signatures.get(g.id) != signature:
+                self.cover_signatures[g.id] = signature
+                self.cover_images.pop(g.id, None)
+                if cover is not None:
+                    self.cover_queue.append((g.id, cover))
+            cached = self.cover_images.get(g.id)
+            if cached is not None:
+                row.set_thumbnail(cached)
+            elif self.cover_queue:
+                self._pump_covers()
         start = self.members.count()
         added = members[start:start + CATALOG_BATCH]
         for m in added:
@@ -2378,6 +2908,67 @@ class PeopleView(GlassFrame):
 
     def reset_thumbs(self):
         self.thumb_serial += 1; self.thumb_queue.clear()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "groups"):
+            self._sync_group_grid()
+
+    def _sync_group_grid(self):
+        """Fit two to four group cards per row as the group panel widens."""
+        viewport = self.groups.viewport()
+        width = max(1, viewport.width())
+        gap = 4
+        columns = max(2, min(4, width // 100))
+        # QListView reserves ~8 px of style margin per icon cell; keep a little
+        # slack so the requested column count always fits the viewport.
+        card_w = max(80, (width - gap * (columns + 1)) // columns - 3)
+        card_h = self.GROUP_CARD_HEIGHT
+        self.groups.setGridSize(QSize(card_w, card_h))
+        for index in range(self.groups.count()):
+            item = self.groups.item(index)
+            if item is not None:
+                item.setSizeHint(QSize(card_w, card_h))
+        QTimer.singleShot(0, self.groups.sync_pill)
+
+    def reset_group_covers(self, *, clear_cache=False):
+        self.cover_serial += 1
+        self.cover_queue.clear()
+        self.group_cards.clear()
+        if clear_cache:
+            self.cover_images.clear()
+            self.cover_signatures.clear()
+
+    def _pump_covers(self):
+        if self.cover_worker is not None or getattr(self.host, "closing", False):
+            return
+        while self.cover_queue:
+            group_id, member = self.cover_queue.pop(0)
+            if member is None or not os.path.isfile(getattr(member, "path", "")):
+                continue
+            w = FaceThumbWorker(
+                self.cover_serial, int(group_id), member, self.GROUP_COVER_SIZE
+            )
+            self.cover_worker = w; self.host.workers.append(w)
+            w.ready.connect(self.cover_ready)
+            w.finished.connect(self.cover_finished)
+            w.start()
+            return
+
+    def cover_ready(self, serial, group_id, image):
+        if serial != self.cover_serial or image is None:
+            return
+        self.cover_images[int(group_id)] = image
+        row = self.group_cards.get(int(group_id))
+        if row is not None:
+            row.set_thumbnail(image)
+
+    def cover_finished(self):
+        w = self.cover_worker
+        self.cover_worker = None
+        if w is not None:
+            self.host.release(w)
+        self._pump_covers()
 
     def _pump_thumbs(self):
         if self.thumb_worker is not None or getattr(self.host, "closing", False): return
@@ -2678,7 +3269,7 @@ class MainWindow(QMainWindow):
         self.mode=QComboBox(); self.mode.addItems(['大图工作台','卡片网格','列表','人物']); self.mode.currentIndexChanged.connect(self.set_mode); self.mode.setToolTip('切换素材浏览布局'); self.mode.setParent(sidebar); self.mode.hide()
         self.card_controls = QWidget(); side.addWidget(self.card_controls)
         card_layout = QVBoxLayout(self.card_controls); card_layout.setContentsMargins(0,10,0,0); card_layout.setSpacing(6)
-        self.folder_title=QLabel('文件夹范围'); self.folder_title.setObjectName('section'); card_layout.addWidget(self.folder_title)
+        self.folder_title=QLabel('文件夹范围'); self.folder_title.setObjectName('section'); folder_head=QHBoxLayout(); folder_head.setContentsMargins(0,0,0,0); folder_head.setSpacing(6); folder_head.addWidget(self.folder_title); self.folder_help_button=make_help_button(self,'navigation',self.card_controls); folder_head.addWidget(self.folder_help_button); folder_head.addStretch(); card_layout.addLayout(folder_head)
         self.folder_scope = FolderTreeSelector(settings=self.prefs); self.folder_scope.setObjectName('scopeTree'); self.folder_scope.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); self.folder_scope.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded); self.folder_scope.addItem("全部文件夹", ""); self.folder_scope.currentIndexChanged.connect(self._scope_changed); self.folder_scope.statusMessage.connect(lambda text:self.statusBar().showMessage(text,5000)); self.folder_scope.scanRequested.connect(self._activate_retained_root); self.folder_scope.setToolTip('按文件夹层级筛选；右键可新建文件夹、固定、复制路径或移除记录。'); card_layout.addWidget(self.folder_scope)
         self.search=QLineEdit(); self.search.setPlaceholderText('筛选文件名、扩展名、人物…'); self.search.textChanged.connect(self._search_changed)
         self.filter_box=QComboBox(); self.filter_box.addItems(['全部','已选星级','保留','废弃','未标记']); self.filter_box.currentIndexChanged.connect(lambda i:(self.filter(), self._update_filter_button()))
@@ -2692,9 +3283,9 @@ class MainWindow(QMainWindow):
         self.cards_view.setBatchSize(CATALOG_BATCH)
         self.group=QCheckBox('整组打标'); self.group.setChecked(True); self.group.setToolTip('关闭后只修改当前格式文件'); card_layout.addWidget(self.group)
         card_layout.addSpacing(UI_TOKENS['space_3'])
-        self.person_title=QLabel('人物匹配'); self.person_title.setObjectName('section'); card_layout.addWidget(self.person_title)
+        self.person_title=QLabel('人物匹配'); self.person_title.setObjectName('section'); person_head=QHBoxLayout(); person_head.setContentsMargins(0,0,0,0); person_head.setSpacing(6); person_head.addWidget(self.person_title); self.person_help_button=make_help_button(self,'people',self.card_controls); person_head.addWidget(self.person_help_button); person_head.addStretch(); card_layout.addLayout(person_head)
         self.person=QLineEdit(); self.person.setPlaceholderText('输入姓名，匹配当前照片人脸'); self.person.returnPressed.connect(self.save_person); card_layout.addWidget(self.person)
-        self.save_person_button=GlowButton('匹配人脸'); self.save_person_button.setObjectName('quiet'); self.save_person_button.clicked.connect(self.save_person); card_layout.addWidget(self.save_person_button)
+        self.save_person_button=GlowButton('匹配人脸'); self.save_person_button.setObjectName('primary'); self.save_person_button.clicked.connect(self.save_person); card_layout.addWidget(self.save_person_button)
         self.batch_person_button=GlowButton('旧版目录标签批量…'); self.batch_person_button.setObjectName('quiet'); self.batch_person_button.clicked.connect(self.batch_person); self.batch_person_button.hide(); card_layout.addWidget(self.batch_person_button)
         card_layout.addStretch(1)
         self._fit_scope_height()
@@ -2707,7 +3298,8 @@ class MainWindow(QMainWindow):
         self.face_overlay.facePicked.connect(self.name_face)
         self.face_overlay.faceDrawn.connect(self.draw_manual_face)
         self.face_overlay.hide()
-        preview_top=QFrame(); preview_top.setObjectName('previewTopBar'); preview_head=QHBoxLayout(preview_top); preview_head.setContentsMargins(16,14,16,0); preview_head.addStretch()
+        preview_top=QFrame(); preview_top.setObjectName('previewTopBar'); preview_head=QHBoxLayout(preview_top); preview_head.setContentsMargins(16,14,16,0)
+        self.workbench_help_button=make_help_button(self,'workbench',preview_top); preview_head.addWidget(self.workbench_help_button); preview_head.addStretch()
         self.face_button=GlowButton('人脸'); self.face_button.setObjectName('quiet'); self.face_button.setCheckable(True); self.face_button.setChecked(bool(self.prefs.value('facesEnabled',False,type=bool))); self.face_button.setToolTip('检测并框出当前大图中的人脸；点击人脸框可命名归组。批量扫描请使用左侧“人物”页面。'); self.face_button.toggled.connect(self.toggle_current_faces); preview_head.addWidget(self.face_button)
         self.fit_button=GlowButton('适应'); self.fit_button.setCheckable(True); self.fit_button.setToolTip('适应：完整显示照片；填充：裁切铺满'); self.fit_button.clicked.connect(self.toggle_fit); preview_head.addWidget(self.fit_button)
         full=GlowButton('全屏预览  F'); full.setObjectName('quiet'); full.clicked.connect(self.fullscreen); preview_head.addWidget(full); preview_grid.addWidget(preview_top,0,0,alignment=Qt.AlignmentFlag.AlignTop)
@@ -2717,14 +3309,17 @@ class MainWindow(QMainWindow):
             b=GlowButton(); b.setObjectName('star'); b.setCheckable(True); b.setFocusPolicy(Qt.FocusPolicy.StrongFocus); b.setToolTip(f'{n}星' if self.language=='zh' else f'{n} star'); self.rating_group.addButton(b,n); self.rating_buttons.append(b); b.clicked.connect(lambda checked=False,v=n:self.rating(v)); strip.addWidget(b)
         self.keep_button=GlowButton(); self.keep_button.setObjectName('keepFlag'); self.keep_button.setCheckable(True); self.keep_button.setToolTip('保留；再点一次取消'); self.keep_button.clicked.connect(lambda:self.set_flag('keep')); strip.addWidget(self.keep_button)
         self.reject_button=GlowButton(); self.reject_button.setObjectName('rejectFlag'); self.reject_button.setCheckable(True); self.reject_button.setToolTip('废弃；再点一次取消'); self.reject_button.clicked.connect(lambda:self.set_flag('reject')); strip.addWidget(self.reject_button)
+        self.filter_button=QPushButton(); self.filter_button.setObjectName('overlayIconButton'); self.filter_button.setToolTip('筛选文件名、星级、旗标'); self.filter_button.setCursor(Qt.CursorShape.PointingHandCursor); self.filter_button.clicked.connect(self._toggle_filter_popover); strip.addWidget(self.filter_button,0)
         separator=QFrame(); separator.setObjectName('vsep'); separator.setFixedWidth(1); strip.addWidget(separator)
         self.heading=ElidedLabel('选择一组素材'); self.heading.setObjectName('overlayFileName'); self.heading.setMinimumWidth(120); strip.addWidget(self.heading,1)
         self.format_label=QLabel('文件类型'); self.format_label.setObjectName('muted'); self.format_label.hide(); strip.addWidget(self.format_label)
         self.files=FormatButtons(); self.files.currentIndexChanged.connect(self._on_file); self.files.fileActivated.connect(self.open_format_file_external); self.files.setToolTip('单击切换格式；双击用系统关联程序打开当前文件'); strip.addWidget(self.files,0)
-        self.filter_button=QPushButton(); self.filter_button.setObjectName('overlayIconButton'); self.filter_button.setToolTip('筛选文件名、星级、旗标'); self.filter_button.setCursor(Qt.CursorShape.PointingHandCursor); self.filter_button.clicked.connect(self._toggle_filter_popover); strip.addWidget(self.filter_button,0)
         self.filter_popover=QFrame(self, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint); self.filter_popover.setObjectName('filterPopover'); self.filter_popover.setFixedWidth(272); self.filter_popover.hide()
         filter_panel=QVBoxLayout(self.filter_popover); filter_panel.setContentsMargins(12,12,12,12); filter_panel.setSpacing(8)
-        filter_title=QLabel('筛选素材'); filter_title.setObjectName('section'); filter_panel.addWidget(filter_title)
+        filter_head=QHBoxLayout(); filter_head.setContentsMargins(0,0,0,0); filter_head.setSpacing(6)
+        filter_title=QLabel('筛选素材'); filter_title.setObjectName('section'); filter_head.addWidget(filter_title)
+        self.filter_help_button=make_help_button(self,'filter',self.filter_popover); filter_head.addWidget(self.filter_help_button); filter_head.addStretch()
+        filter_panel.addLayout(filter_head)
         filter_panel.addWidget(self.search); filter_panel.addWidget(self.filter_box)
         preview_grid.addWidget(preview_overlay,0,0,alignment=Qt.AlignmentFlag.AlignBottom); work.addWidget(preview_panel,1)
         self.film_area=QWidget(); self.film_area_layout=QVBoxLayout(self.film_area); self.film_area_layout.setContentsMargins(0,0,0,0); self.film_area_layout.setSpacing(UI_TOKENS['space_1'])
@@ -2980,6 +3575,17 @@ class MainWindow(QMainWindow):
         self.keep_button.setToolTip('Keep; click again to clear' if en else '保留；再点一次取消')
         self.format_label.setText('File type' if en else '文件类型')
         self.reject_button.setToolTip('Reject; click again to clear' if en else '废弃；再点一次取消')
+        help_tip = 'Open tutorial' if en else '查看使用教程'
+        for attr in ('folder_help_button', 'person_help_button', 'workbench_help_button', 'filter_help_button'):
+            button = getattr(self, attr, None)
+            if button is not None:
+                button.setToolTip(help_tip)
+                button.setAccessibleName(help_tip)
+        people = getattr(self, 'people', None)
+        button = getattr(people, 'title_help_button', None) if people is not None else None
+        if button is not None:
+            button.setToolTip(help_tip)
+            button.setAccessibleName(help_tip)
 
     def toggle_fit(self, *_):
         self.prefs.setValue('fitMode','fill' if self.fit_button.isChecked() else 'fit')
@@ -3086,6 +3692,24 @@ class MainWindow(QMainWindow):
         if self.mode.currentIndex() == 3: return
         if isinstance(focus,(QLineEdit,QComboBox)): return
         fn()
+    def keyPressEvent(self,event):
+        # Plain number keys always rate in the large workbench, including the
+        # lightroom shortcut preset and the numeric keypad.
+        mods = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if (getattr(self, '_view_index', 0) == 0 and self.mode.currentIndex() == 0
+                and mods == Qt.KeyboardModifier.NoModifier):
+            focus = QApplication.focusWidget()
+            if not isinstance(focus, (QLineEdit, QComboBox)):
+                key = event.key()
+                if Qt.Key.Key_1 <= key <= Qt.Key.Key_5:
+                    self.rating(key - Qt.Key.Key_0)
+                    event.accept()
+                    return
+                if key == Qt.Key.Key_0:
+                    self.rating(0)
+                    event.accept()
+                    return
+        super().keyPressEvent(event)
     def cycle_file(self,delta):
         c=self.current_card()
         if not c or not c.files:return
@@ -3687,7 +4311,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("人物页仍在处理，请完成后再移动文件。", 5000)
             return
         if self.catalog is not None and getattr(self.catalog, "pending", None):
-            self.statusBar().showMessage("评分和边车正在保存，完成后会自动打开归档确认…", 6000)
+            self.statusBar().showMessage("评分和标记正在保存，完成后会自动打开归档确认…", 6000)
             try:
                 self.catalog.idle.connect(
                     self.organize_people_folders,
@@ -3745,7 +4369,7 @@ class MainWindow(QMainWindow):
             f"将移动 {plan.card_count} 组照片、共 {plan.file_count} 个文件到所选目录下的人物文件夹。\n"
             f"目标位置：{destination}\n\n"
             f"{summary}\n\n"
-            "同一照片的 RAW/JPG 等格式和 XMP 边车会一起移动；遇到已有文件夹或同名文件时会逐个询问合并、替换或保留两者。\n"
+            "同一照片的 RAW/JPG 等格式会一起移动，已有的 XMP 边车也会随文件移动；遇到已有文件夹或同名文件时会逐个询问合并、替换或保留两者。\n"
             "仍对应多个命名人物的照片会跳过。移动后会自动重新扫描并更新人脸、评分索引。"
         )
         dialog.setDetailedText(self._folder_plan_detail(plan))
@@ -4119,7 +4743,7 @@ class MainWindow(QMainWindow):
             self.person.setText(name)
         matched = int(payload.get("auto_matched", 0))
         self.statusBar().showMessage(
-            f'已命名「{name}」，并自动归并 {matched} 张相似人脸；原文件未移动。', 6000
+            f'已检测到{matched}个相似人脸，已自动命名', 6000
         )
         if self.mode.currentIndex() == 3 and hasattr(self, "people") and self.people.worker is None:
             self.people.start("reload")
@@ -4454,7 +5078,7 @@ class MainWindow(QMainWindow):
         if self.filter_cursor is not None or self.search_timer.isActive(): self.filter()
         else: self._filter_rows(affected)
         self.statusBar().showMessage(msg,4000)
-        if warnings:QMessageBox.warning(self,'边车写入提醒','\n'.join(warnings[:6]))
+        if warnings:QMessageBox.warning(self,'标记写入提醒','\n'.join(warnings[:6]))
     def fullscreen(self):
         if self.current_card():
             Fullscreen(self).exec()
@@ -4494,7 +5118,7 @@ class MainWindow(QMainWindow):
         if not incoming_version:
             if en:
                 message = ('This archive has no version metadata (update.json), so it cannot be verified. '
-                           'Please use a package such as LocalFrame-1.0.3-Portable-Models.zip.')
+                           f'Please use a package such as LocalFrame-{APP_VERSION}-Portable-Models.zip.')
             else:
                 message = ('更新包缺少版本信息（update.json），无法确认版本，已取消更新。\n'
                            f'请拖入新版便携包，例如 LocalFrame-{APP_VERSION}-Portable-Models.zip；'

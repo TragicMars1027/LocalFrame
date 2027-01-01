@@ -73,6 +73,7 @@ class FolderOrganizerTests(unittest.TestCase):
         catalog = Catalog(self.root)
         catalog.reconcile(card)
         catalog.apply_to_card(card, "rating", 5)
+        catalog.apply_to_card(card, "flag", "keep")
         catalog_db = catalog.path
         catalog.close()
         self.assertTrue(Path(str(jpg) + ".xmp").is_file())

@@ -384,3 +384,80 @@ class PeopleTests(unittest.TestCase):
             engine.return_value.detect.side_effect = detect
             p.toggle.click(); self.wait(entered.is_set); p.scan_button.click(); release.set(); self.idle()
             self.assertIn("取消",p.status.text()); self.assertEqual(engine.return_value.detect.call_count,1)
+
+    def test_group_cards_show_thumbnail_above_name_and_scroll_smoothly(self):
+        from PySide6.QtWidgets import QListWidget
+        for index in range(2, 10):
+            Image.new("RGB", (40, 30), (30 + index * 20, 80, 120)).save(
+                self.root / f"card{index}.png"
+            )
+        self.win.scan()
+        self.wait(lambda: self.win.catalog
+                  and sum(len(card.files) for card in self.win.cards) == 10
+                  and not self.win.workers)
+        p = self.view
+        self.win.show(); self.win.mode.setCurrentIndex(3)
+        self.app.processEvents()
+
+        def detect(path):
+            name = path.name
+            if name.startswith("card"):
+                index = int(name[4:-4])
+            elif name == "solo.png":
+                index = 1
+            else:
+                index = 0
+            vector = [0.0] * 10
+            vector[index] = 1.0
+            return [face_groups.Detection((1, 1, 6, 6), tuple(vector), (), 80.0 + index * 15)]
+
+        with patch.object(face_groups, "FaceEngine") as engine:
+            engine.return_value.detect.side_effect = detect
+            p.toggle.click()
+            self.wait(lambda: p.worker is None and p.fill_snapshot is None
+                      and p.groups.count() == 10)
+            self.wait(lambda: p.cover_worker is None and not p.cover_queue)
+            self.app.processEvents()
+            self.assertEqual(p.groups.viewMode(), QListWidget.ViewMode.IconMode)
+            row = p.groups.itemWidget(p.groups.item(0))
+            self.assertEqual(row.label.text(), "待命名")
+            self.assertNotIn("#", row.label.text())
+            self.assertFalse(row.thumb.pixmap().isNull())
+            self.assertLess(row.thumb.geometry().bottom(), row.label.geometry().top())
+            self.assertLessEqual(row.lock_button.width(), row.width())
+            rect0 = p.groups.visualItemRect(p.groups.item(0))
+            rect1 = p.groups.visualItemRect(p.groups.item(1))
+            self.assertEqual(rect0.top(), rect1.top())
+            self.assertGreater(rect1.left(), rect0.left())
+            self.assertGreater(p.groups.verticalScrollBar().maximum(), 0)
+
+            bar = p.groups.verticalScrollBar()
+            start = bar.value()
+            main.set_motion_enabled(True)
+            try:
+                self.assertTrue(p.groups.scroll_by_pixels(180, animate=True))
+                self.assertTrue(p.groups.is_scroll_animating())
+                self.wait(lambda: bar.value() > start + 120)
+            finally:
+                main.set_motion_enabled(False)
+
+    def test_matching_prompt_and_primary_button_guidance(self):
+        main.set_motion_enabled(False)
+        self.win._apply_face_label_payload({
+            "name": "青", "face_ids": [], "auto_matched": 7,
+            "groups": [], "names": {},
+        })
+        self.assertEqual(
+            self.win.statusBar().currentMessage(), "已检测到7个相似人脸，已自动命名"
+        )
+        self.assertEqual(self.win.save_person_button.objectName(), "primary")
+        self.assertEqual(self.view.scan_button.objectName(), "primaryCompact")
+        self.assertEqual(self.view.rename.objectName(), "primary")
+        self.assertEqual(self.view.organize_folders.objectName(), "primary")
+        self.assertEqual(self.win.person_popup.all_button.objectName(), "primary")
+        css = main.build_style()
+        start = css.index("QFrame#sidebar QPushButton#primary")
+        sidebar_rule = css[start:css.index("}", start) + 1]
+        self.assertIn("background:", sidebar_rule)
+        self.assertNotIn("transparent", sidebar_rule)
+
