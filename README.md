@@ -7,7 +7,7 @@ LocalFrame 是一个 Windows 本地摄影选片与归档工具，使用 PySide6 
 ## 下载
 
 前往 [GitHub Releases](https://github.com/TragicMars1027/LocalFrame/releases/latest) 
-或 https://pan.quark.cn/s/2b3a27290895?pwd=6vrx    提取码：6vrx    下载 Windows 便携版：
+或 链接：https://pan.quark.cn/s/23fe11d5a9f5?pwd=TTn1提取码：TTn1           下载 Windows 便携版：
 
 - `LocalFrame-1.0.5-Portable-Models.zip`：包含 `LocalFrame.exe`、`_internal/`（含两个离线模型）和 `LICENSE`
 - 解压后双击 `LocalFrame.exe` 即可运行，无需安装
