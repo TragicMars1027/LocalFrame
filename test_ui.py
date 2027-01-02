@@ -7,10 +7,10 @@ from unittest.mock import patch
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 os.environ['LOCALFRAME_UI_TEST'] = '1'
 
-from PySide6.QtCore import QSettings, Qt, QPoint, QPointF, QEvent
+from PySide6.QtCore import QSettings, Qt, QPoint, QPointF, QEvent, QRect
 from PySide6.QtTest import QTest
 from PySide6.QtGui import QImage, QColor, QWheelEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QStyleOptionViewItem
 import face_groups
 import main
 
@@ -81,10 +81,10 @@ class LocalFrameUITests(unittest.TestCase):
         self.assertEqual(int(w.prefs.value("sidebarWidth")), 340)
         self.assertEqual(w._preferred_sidebar_width(), 340)
 
-        w.mode.setCurrentIndex(2)
+        w.mode.setCurrentIndex(1)
         self.app.processEvents()
         w.nav_indicator.sync_to_checked(animate=False)
-        checked = w.nav_buttons[2]
+        checked = w.nav_buttons[1]
         self.assertTrue(w.nav_indicator.isVisible())
         self.assertEqual(w.nav_indicator.y(), w.nav_indicator.target_pos(checked).y())
 
@@ -115,7 +115,7 @@ class LocalFrameUITests(unittest.TestCase):
         self.assertIsNone(w.face_overlay.face_at(rect.topLeft().toPoint() - QPoint(30, 30)))
 
         w.open_people_workspace()
-        self.assertEqual(w.mode.currentIndex(), 3)
+        self.assertEqual(w.mode.currentIndex(), 2)
         self.assertEqual(w.workspace_stack.currentIndex(), 1)
 
     def test_gallery_double_click_does_not_open_fullscreen(self):
@@ -1111,6 +1111,142 @@ class LocalFrameUITests(unittest.TestCase):
             self.assertEqual(apply_mock.call_count, 1)
         self.assertEqual(d.glass_value.text(), "81%")
         d.close()
+
+    def test_light_theme_popover_and_preview_overlay_contrast(self):
+        w = self.window
+        w.prefs.setValue('theme', 'light'); w.apply_preferences(); self.app.processEvents()
+        style = main.build_style(False, '#586fe8', 55)
+        self.assertIn('QFrame#filterPopover QLabel { color: #eef1f8;', style)
+        self.assertIn('QFrame#previewOverlay QPushButton#overlayIconButton[active="true"]', style)
+        self.assertIn('QFrame#previewOverlay QPushButton#star:checked', style)
+        self.assertEqual(w.preview.styleSheet().split('background: ', 1)[1].split(';', 1)[0], main.window_color(False))
+        # Preview action icons are drawn with light ink even in light mode.
+        pixmap = w.filter_button.icon().pixmap(16, 16)
+        image = pixmap.toImage()
+        light_pixels = sum(
+            1 for y in range(image.height()) for x in range(image.width())
+            if image.pixelColor(x, y).alpha() > 60 and image.pixelColor(x, y).lightness() > 180
+        )
+        self.assertGreater(light_pixels, 0)
+        # The dark popover uses explicit light ink for its labels and option buttons.
+        w.filter_button.click(); self.pump_until(lambda: w.filter_popover.isVisible(), 2)
+        w._show_filter_star_menu(3); self.app.processEvents()
+        popup_image = w.filter_popover.grab().toImage()
+        self.assertGreater(popup_image.width(), 100)
+        w.filter_popover.hide(); w._hide_filter_star_menu(adjust=False)
+
+    def test_list_view_removed_from_navigation_and_layouts(self):
+        w = self.window
+        self.assertEqual([b.text() for b in w.nav_buttons], ['图库', '卡片网格', '人物'])
+        self.assertEqual([w.mode.itemText(i) for i in range(w.mode.count())], ['大图工作台', '卡片网格', '人物'])
+        self.assertFalse(hasattr(main.ThumbnailDelegate, 'paint_list_row'))
+        self.assertFalse(hasattr(main.ThumbnailDelegate, 'ROW_HEIGHT'))
+        w.mode.setCurrentIndex(1)
+        self.pump_until(lambda: w.cards_view.viewMode() == w.cards_view.ViewMode.IconMode
+                        and w.cards_view.isWrapping() and w.cards_view.gridSize().width() == 224, 3)
+        self.assertFalse(w.cards_view.property('listMode'))
+        self.assertEqual(w.cards_view.itemDelegate().__class__, main.ThumbnailDelegate)
+        # People workspace stays reachable as the last navigation item.
+        w.mode.setCurrentIndex(2)
+        self.app.processEvents()
+        self.assertEqual(w.workspace_stack.currentIndex(), 1)
+        self.assertEqual(w.mode.currentIndex(), 2)
+        w.mode.setCurrentIndex(0)
+        self.app.processEvents()
+        self.assertEqual(w.workspace_stack.currentIndex(), 0)
+        self.assertEqual(w.cards_view.viewMode(), w.cards_view.ViewMode.IconMode)
+        self.assertFalse(w.cards_view.isWrapping())
+
+    def test_onboarding_covers_format_face_button_and_manual_face_box(self):
+        w = self.window
+        overlay = w.show_onboarding(force=True)
+        self.app.processEvents()
+        try:
+            self.assertEqual(len(overlay.steps), 8)
+            self.assertEqual(overlay.dots.count, 8)
+            self.assertEqual(overlay.illustration.step, 0)
+            overlay.set_step(3); self.app.processEvents()
+            self.assertIn('格式', overlay.title_label.text())
+            self.assertIn('单击', overlay.body_label.text())
+            self.assertIn('双击', overlay.body_label.text())
+            point = w.files.mapTo(w.central, QPoint(0, 0))
+            self.assertTrue(overlay.target_rect.intersects(QRect(point, w.files.size())))
+            overlay.set_step(4); self.app.processEvents()
+            self.assertIn('人脸', overlay.title_label.text())
+            self.assertIn('右上角', overlay.title_label.text())
+            point = w.face_button.mapTo(w.central, QPoint(0, 0))
+            self.assertTrue(overlay.target_rect.intersects(QRect(point, w.face_button.size())))
+            overlay.set_step(5); self.app.processEvents()
+            self.assertIn('框选', overlay.title_label.text())
+            self.assertIn('拖拽', overlay.body_label.text())
+            point = w.preview.mapTo(w.central, QPoint(0, 0))
+            preview_rect = QRect(point, w.preview.size())
+            self.assertTrue(preview_rect.contains(overlay.target_rect.center()))
+            for step in (3, 4, 5):
+                overlay.set_step(step)
+                overlay.illustration.phase = 0.37
+                overlay.illustration.update()
+                self.app.processEvents()
+                self.assertIsInstance(overlay.illustration, main.GuideIllustration)
+                self.assertFalse(overlay.illustration.grab().toImage().isNull())
+            en = main.OnboardingOverlay.STEPS_EN
+            self.assertEqual(len(en), 8)
+            self.assertTrue(any('Format' in title for title, _ in en))
+            self.assertTrue(any('Face button' in title for title, _ in en))
+            self.assertTrue(any('Draw a face box' in title for title, _ in en))
+        finally:
+            if w._onboarding_overlay is overlay:
+                overlay.finish(True)
+
+    def test_onboarding_spotlight_animation_and_replay(self):
+        w = self.window
+        w.prefs.setValue('onboardingSeen', False); w.prefs.sync()
+        overlay = w.show_onboarding(force=True)
+        self.assertIsNotNone(overlay)
+        self.app.processEvents()
+        self.assertEqual(overlay.step_index, 0)
+        self.assertTrue(overlay.target_rect.isValid())
+        self.assertEqual(overlay.card.objectName(), 'guideCard')
+        self.assertEqual(overlay.close_button.objectName(), 'guideClose')
+        self.assertTrue(overlay.close_button.isVisible())
+        self.assertIn('QLabel#guideTitle { color: #111827', overlay.styleSheet())
+        self.assertIn('#dc2626', overlay.styleSheet())
+        self.assertTrue(overlay._timer.isActive())
+        before = overlay.illustration.phase
+        overlay._tick()
+        self.assertGreater(overlay.illustration.phase, before)
+        # White card, black text, prominent red close cross.
+        card_image = overlay.card.grab().toImage()
+        background = card_image.pixelColor(card_image.width() // 2, 12)
+        self.assertGreater(min(background.red(), background.green(), background.blue()), 235)
+        close_image = overlay.close_button.grab().toImage()
+        red_pixels = sum(
+            1 for y in range(close_image.height()) for x in range(close_image.width())
+            if (lambda c: c.red() > 170 and c.green() < 110 and c.blue() < 110)(close_image.pixelColor(x, y))
+        )
+        self.assertGreater(red_pixels, 10)
+        for step in range(1, len(overlay.steps)):
+            overlay.next_step(); self.app.processEvents()
+            self.assertEqual(overlay.step_index, step)
+            self.assertTrue(overlay.target_rect.isValid())
+            self.assertEqual(overlay.illustration.step, step)
+        overlay.next_step(); self.app.processEvents()
+        self.assertIsNone(w._onboarding_overlay)
+        self.assertTrue(w.prefs.value('onboardingSeen', False, type=bool))
+        replay = w.replay_onboarding(); self.app.processEvents()
+        self.assertIsNotNone(replay)
+        replay.skip_button.click(); self.app.processEvents()
+        self.assertIsNone(w._onboarding_overlay)
+        self.assertTrue(w.prefs.value('onboardingSeen', False, type=bool))
+        # Settings exposes a replay entry for the tour.
+        dialog = main.SettingsDialog(w)
+        dialog.show(); self.app.processEvents()
+        self.assertEqual(dialog.guide_button.objectName(), 'quiet')
+        dialog.guide_button.click()
+        self.pump_until(lambda: w._onboarding_overlay is not None, 2)
+        self.assertIsNotNone(w._onboarding_overlay)
+        w._onboarding_overlay.close_button.click(); self.app.processEvents()
+        self.assertIsNone(w._onboarding_overlay)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

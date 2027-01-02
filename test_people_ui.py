@@ -47,7 +47,7 @@ class PeopleTests(unittest.TestCase):
     def test_edit_and_browse_isolated_from_cards(self):
         p, w = self.view, self.win
         cards, catalog = w.cards, w.catalog
-        w.mode.setCurrentIndex(3); self.assertTrue(p.isVisible()); self.assertTrue(w.card_controls.isVisible())
+        w.mode.setCurrentIndex(2); self.assertTrue(p.isVisible()); self.assertTrue(w.card_controls.isVisible())
         db = Path(face_groups.root_data_dir("faces", self.root)) / "faces.sqlite3"
         self.assertFalse(db.exists()); self.assertFalse(p.toggle.isChecked())
         a = face_groups.Detection((1,1,6,6), (1,0)); b = face_groups.Detection((17,1,6,6), (0,1))
@@ -329,7 +329,7 @@ class PeopleTests(unittest.TestCase):
         b = face_groups.Detection((17, 1, 6, 6), (0, 1))
         with patch.object(face_groups, "FaceEngine") as engine:
             engine.return_value.detect.side_effect = lambda path: [a, b] if path.name == "合照.png" else [a]
-            w.mode.setCurrentIndex(3)
+            w.mode.setCurrentIndex(2)
             p.toggle.click(); self.idle()
             if p.members.count() == 0:
                 p.groups.setCurrentIndex(1); self.idle()
@@ -344,7 +344,7 @@ class PeopleTests(unittest.TestCase):
             self.wait(lambda: w.mode.currentIndex() == 0)
             self.assertEqual(w.current_card().files[w.file_index].path, target_path)
 
-            w.mode.setCurrentIndex(3)
+            w.mode.setCurrentIndex(2)
             self.app.processEvents()
             p.members.itemDoubleClicked.emit(item)
             self.wait(lambda: w.mode.currentIndex() == 0)
@@ -396,7 +396,7 @@ class PeopleTests(unittest.TestCase):
                   and sum(len(card.files) for card in self.win.cards) == 10
                   and not self.win.workers)
         p = self.view
-        self.win.show(); self.win.mode.setCurrentIndex(3)
+        self.win.show(); self.win.mode.setCurrentIndex(2)
         self.app.processEvents()
 
         def detect(path):

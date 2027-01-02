@@ -1,5 +1,5 @@
 from __future__ import annotations
-import sys, os
+import sys, os, math
 from collections import Counter
 from bisect import bisect_left, bisect_right
 from urllib.parse import quote
@@ -11,9 +11,9 @@ from mark_session import MarkSession, read_card
 from archive_core import Catalog, MediaCard, MarkState, decode_image, scan_media, format_bytes, format_timestamp, normalized_path
 from face_groups import normalize_person_name, orient_face_box
 try:
-    from PySide6.QtCore import Qt, QEvent, QThread, Signal, QSize, QTimer, QDateTime, QPropertyAnimation, QEasingCurve, QRectF, QPoint, QPointF, QUrl
-    from PySide6.QtGui import QPixmap, QIcon, QKeySequence, QAction, QShortcut, QColor, QPainter, QLinearGradient, QRadialGradient, QPen, QPainterPath, QBrush, QPalette, QDesktopServices, QStandardItemModel, QStandardItem, QCursor
-    from PySide6.QtWidgets import QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QBoxLayout, QGridLayout, QPushButton, QLabel, QListWidget, QListWidgetItem, QFileDialog, QComboBox, QCompleter, QLineEdit, QCheckBox, QMessageBox, QSplitter, QDialog, QInputDialog, QStackedWidget, QProgressBar, QStatusBar, QFrame, QButtonGroup, QSlider, QFormLayout, QDialogButtonBox, QSizePolicy, QGraphicsOpacityEffect, QGraphicsDropShadowEffect, QScrollArea
+    from PySide6.QtCore import Qt, QEvent, QThread, Signal, QSize, QTimer, QDateTime, QPropertyAnimation, QEasingCurve, QRect, QRectF, QPoint, QPointF, QUrl
+    from PySide6.QtGui import QPixmap, QIcon, QKeySequence, QAction, QShortcut, QColor, QPainter, QLinearGradient, QRadialGradient, QPen, QPainterPath, QBrush, QPalette, QFont, QDesktopServices, QStandardItemModel, QStandardItem, QCursor
+    from PySide6.QtWidgets import QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QBoxLayout, QGridLayout, QPushButton, QLabel, QListWidget, QListWidgetItem, QFileDialog, QComboBox, QCompleter, QLineEdit, QCheckBox, QMessageBox, QSplitter, QDialog, QInputDialog, QStackedWidget, QProgressBar, QStatusBar, QFrame, QButtonGroup, QSlider, QFormLayout, QDialogButtonBox, QSizePolicy, QGraphicsOpacityEffect, QGraphicsDropShadowEffect, QScrollArea, QStyle
     from PySide6.QtCore import QSettings
     from line_icons import LineLabel, line_icon
     from film_widgets import FilmCaptionDelegate, FormatButtons, size_filmstrip
@@ -35,7 +35,7 @@ UI_TOKENS = {"size_icon": 16, "size_control": 38, "space_1": 4, "space_2": 8, "s
 FILTER_PANEL_WIDTH = 272
 FILTER_FLYOUT_WIDTH = 172
 FILTER_FLYOUT_GAP = 12
-APP_VERSION = "1.0.5"
+APP_VERSION = "1.0.6"
 APP_AUTHOR = "TragicMars"
 APP_LICENSE = "GPL-3.0"
 APP_REPOSITORY = "https://github.com/TragicMars1027/LocalFrame"
@@ -78,7 +78,7 @@ def _accent_ink(color, background):
 
 
 def window_color(dark):
-    return "#14171f" if dark else "#f3f3f3"
+    return "#14171f" if dark else "#eef2f9"
 
 
 class AmbientRoot(QWidget):
@@ -110,7 +110,14 @@ class AmbientRoot(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = self.rect()
         if not self._dark:
-            painter.fillRect(rect, QColor("#f3f3f3"))
+            base = QLinearGradient(0, 0, 0, rect.height())
+            base.setColorAt(0.0, QColor("#f8fafd"))
+            base.setColorAt(1.0, QColor("#eef2f9"))
+            painter.fillRect(rect, QBrush(base))
+            span = max(rect.width(), rect.height())
+            self._glow(painter, rect.width() * 0.08, rect.height() * 0.04, span * 0.55, self._accent, 26)
+            self._glow(painter, rect.width() * 0.94, rect.height() * 0.12, span * 0.50, QColor("#6d9bff"), 22)
+            self._glow(painter, rect.width() * 0.76, rect.height() * 1.04, span * 0.54, QColor("#f2a273"), 14)
             painter.end()
             return
         base = QLinearGradient(0, 0, 0, rect.height())
@@ -463,9 +470,9 @@ def build_style(dark=False, accent="#586fe8", glass=55):
         selected = "#2c3550"
         panel_rgb = "27,31,44"
     else:
-        surface, field = ("#ffffff", "#fafafa")
-        text, muted = ("#252525", "#656565")
-        border, hover, selected = ("#dedede", "#f0f0f0", "#e6e6e6")
+        surface, field = ("#ffffff", "#f7f9fd")
+        text, muted = ("#1f2637", "#5d667a")
+        border, hover, selected = ("#dbe2ee", "#edf1f8", "#e3e9fb")
         panel_rgb = "255,255,255"
     alpha = 222 - round(max(0, min(100, glass)) * 1.15)
     panel = f"rgba({panel_rgb}, {alpha})"
@@ -496,6 +503,7 @@ def build_style(dark=False, accent="#586fe8", glass=55):
     QStackedWidget#settingsStack {{ background: transparent; border: 0; }}
     QFrame#peoplePreviewOverlay {{ background: rgba(18,22,31,242); border: 1px solid {border}; border-radius: {r12}px; }}
     QLabel#title {{ color: {text}; font-size: 22px; font-weight: 700; }}
+    QLabel#brandLogo {{ background: transparent; border: 0; }}
     QLabel#muted {{ color: {muted}; }} QLabel#section {{ color: {muted}; font-size: 12px; font-weight: 600; letter-spacing: 1px; }}
     QPushButton#navButton {{ color: {muted}; background: transparent; border: 0; border-radius: {r10}px; padding: 9px 12px; text-align: left; font-size: 14px; font-weight: 500; }}
     QPushButton#navButton:hover {{ color: {text}; background: {hover}; border: 0; }}
@@ -630,6 +638,58 @@ def build_style(dark=False, accent="#586fe8", glass=55):
     QLabel#formError {{ color: #ff8a8a; font-size: 12px; }}
     QLabel#footerTextAction {{ color: {muted}; padding: 8px 10px; }}
     QLabel#footerTextAction:hover {{ color: {text}; background: {hover}; border-radius: {r8}px; }}
+
+    /* Theme-safe overlays: the filter/person popovers and the preview action
+       bar always use a dark translucent surface, so their children must use
+       explicit light ink instead of inheriting light-theme text colors. */
+    QFrame#filterPopover {{ background: rgba(28,32,44,248); border: 1px solid rgba(255,255,255,34); border-radius: {r12}px; }}
+    QFrame#filterPopover QLabel {{ color: #eef1f8; background: transparent; }}
+    QFrame#filterPopover QLabel#muted, QFrame#filterPopover QLabel#section,
+    QFrame#filterPopover QLabel#filterFlyoutHint {{ color: #aeb8cf; }}
+    QFrame#filterPopover QLineEdit {{ color: #f3f6ff; background: rgba(255,255,255,14); border: 1px solid rgba(255,255,255,34); selection-background-color: #4a5aa8; selection-color: #ffffff; }}
+    QFrame#filterPopover QLineEdit:focus {{ border: 1px solid #8ea2ff; background: rgba(255,255,255,20); }}
+    QFrame#filterPopover QListWidget#personMenuList {{ background: transparent; border: 0; }}
+    QFrame#filterPopover QListWidget#personMenuList::item {{ color: #e9edf6; background: transparent; border: 0; }}
+    QFrame#filterPopover QListWidget#personMenuList::item:hover {{ background: rgba(255,255,255,22); color: #ffffff; }}
+    QFrame#filterPopover QListWidget#personMenuList::item:selected {{ background: rgba(124,146,255,60); color: #ffffff; }}
+    QFrame#filterPopover QPushButton#filterStar {{ color: #aeb8cf; }}
+    QFrame#filterPopover QPushButton#filterStar:hover {{ background: rgba(255,255,255,22); color: #f4c453; }}
+    QFrame#filterPopover QPushButton#filterStar[active="true"] {{ color: #f4c453; background: rgba(244,196,83,28); }}
+    QFrame#filterPopover QPushButton#filterStar[active="exclude"] {{ color: #ff9388; background: rgba(255,107,107,30); }}
+    QFrame#filterPopover QPushButton#filterOptionButton {{ color: #e9edf6; background: rgba(255,255,255,10); border: 1px solid rgba(255,255,255,36); }}
+    QFrame#filterPopover QPushButton#filterOptionButton:hover {{ color: #ffffff; background: rgba(255,255,255,30); }}
+    QFrame#filterPopover QPushButton#filterOptionButton[mode="include"]:checked {{ color: #c9d4ff; background: rgba(110,132,255,68); border-color: #8ea2ff; }}
+    QFrame#filterPopover QPushButton#filterOptionButton[mode="exclude"]:checked {{ color: #ffc2b8; background: rgba(255,107,107,46); border-color: rgba(255,127,116,180); }}
+    QFrame#filterPopover QPushButton#filterFlyoutAction {{ color: #e9edf6; background: rgba(255,255,255,10); border: 1px solid rgba(255,255,255,36); }}
+    QFrame#filterPopover QPushButton#filterFlyoutAction:hover {{ color: #ffffff; background: rgba(255,255,255,30); }}
+    QFrame#filterPopover QPushButton#filterFlyoutAction[action="include"]:checked {{ color: #c9d4ff; background: rgba(110,132,255,68); border-color: #8ea2ff; }}
+    QFrame#filterPopover QPushButton#filterFlyoutAction[action="exclude"]:checked {{ color: #ffc2b8; background: rgba(255,107,107,46); border-color: rgba(255,127,116,180); }}
+    QFrame#filterPopover QPushButton#filterResetButton {{ color: #c2cadb; background: transparent; border: 1px solid rgba(255,255,255,36); }}
+    QFrame#filterPopover QPushButton#filterResetButton:hover {{ color: #ffffff; background: rgba(255,255,255,24); }}
+    QFrame#filterPopover QPushButton#filterResetButton:disabled {{ color: #7e879c; background: transparent; border-color: rgba(255,255,255,22); }}
+    QFrame#filterPopover QPushButton#primary {{ color: {on_fill}; background: {fill}; border: 1px solid {a}; }}
+    QFrame#filterPopover QPushButton#primary:hover {{ color: {on_fill}; background: {fill_hover}; border-color: {on_fill}; }}
+    QFrame#filterPopover QFrame#filterDivider {{ background: rgba(255,255,255,30); border: 0; }}
+
+    QFrame#previewOverlay QPushButton {{ color: #f5f7ff; background: rgba(255,255,255,14); border: 1px solid rgba(255,255,255,44); }}
+    QFrame#previewOverlay QPushButton:hover {{ color: #ffffff; background: rgba(255,255,255,30); }}
+    QFrame#previewOverlay QPushButton:checked {{ color: #ffffff; background: rgba(255,255,255,38); border-color: rgba(255,255,255,150); }}
+    QFrame#previewOverlay QPushButton#overlayIconButton {{ color: #f5f7ff; background: transparent; border: 0; }}
+    QFrame#previewOverlay QPushButton#overlayIconButton:hover {{ background: rgba(255,255,255,26); border: 1px solid rgba(255,255,255,64); }}
+    QFrame#previewOverlay QPushButton#overlayIconButton[active="true"] {{ background: rgba(124,146,255,86); border: 1px solid rgba(173,190,255,235); }}
+    QFrame#previewOverlay QPushButton#star, QFrame#previewOverlay QPushButton#keepFlag, QFrame#previewOverlay QPushButton#rejectFlag {{ background: transparent; border: 0; }}
+    QFrame#previewOverlay QPushButton#star:hover, QFrame#previewOverlay QPushButton#keepFlag:hover, QFrame#previewOverlay QPushButton#rejectFlag:hover {{ background: rgba(255,255,255,22); }}
+    QFrame#previewOverlay QPushButton#star:checked {{ background: rgba(244,196,83,38); border: 1px solid rgba(244,196,83,120); }}
+    QFrame#previewOverlay QPushButton#keepFlag:checked {{ background: rgba(82,210,140,48); border: 1px solid rgba(111,227,165,140); }}
+    QFrame#previewOverlay QPushButton#rejectFlag:checked {{ background: rgba(255,110,110,46); border: 1px solid rgba(255,138,138,140); }}
+    QFrame#previewOverlay QPushButton#formatButton {{ color: #f0f3ff; background: rgba(255,255,255,18); border: 1px solid rgba(255,255,255,46); }}
+    QFrame#previewOverlay QPushButton#formatButton:checked {{ color: #ffffff; background: rgba(124,146,255,82); border-color: rgba(173,190,255,230); }}
+    QFrame#previewOverlay QPushButton#helpDot {{ color: #ffffff; background: rgba(255,255,255,20); border: 1px solid rgba(255,255,255,70); }}
+    QFrame#previewOverlay QLabel {{ color: #f4f7ff; }}
+    QFrame#previewOverlay QLabel#pill {{ color: rgba(255,255,255,214); }}
+    QFrame#previewOverlay QFrame#vsep {{ background: rgba(255,255,255,48); border: 0; }}
+
+    QListWidget#filmView {{ background: transparent; border: 0; padding: 0; outline: none; }}
     """
 
 # Native Qt states handle feedback without event-driven widget repolishing.
@@ -709,7 +769,7 @@ TUTORIALS = {
             "</ul>"
             "<p><b>浏览布局</b></p>"
             "<ul>"
-            "<li>左侧“图库 / 卡片网格 / 列表 / 人物”切换视图。大图工作台适合逐张选片，网格和列表适合快速总览。</li>"
+            "<li>左侧“图库 / 卡片网格 / 人物”切换视图。大图工作台适合逐张选片，卡片网格适合快速总览。</li>"
             "<li>“整组打标”开启时，同名的 RAW / JPG / PSD 等格式会一起修改评分或旗标；关闭后只改当前格式文件。</li>"
             "<li>缩略图尺寸只改变胶片栏显示大小，不会缩放或改写原图。</li>"
             "</ul>",
@@ -725,7 +785,7 @@ TUTORIALS = {
             "</ul>"
             "<p><b>Views and group marks</b></p>"
             "<ul>"
-            "<li>Use Library / Grid / List / People in the sidebar. The workbench is best for culling one by one; grid and list are for overview.</li>"
+            "<li>Use Library / Grid / People in the sidebar. The workbench is best for culling one by one; grid is for overview.</li>"
             "<li>With “Apply marks to whole group” enabled, matching RAW/JPG/PSD files change rating or flag together; turn it off to change only the current format.</li>"
             "</ul>",
         ),
@@ -744,7 +804,7 @@ TUTORIALS = {
             "<ul>"
             "<li>星标右侧是“保留 / 废弃”旗标；筛选按钮已移到旗标旁边，点开可按文字或标记筛选素材。</li>"
             "<li>文件名后的格式按钮：单击切换格式，双击用系统关联程序打开当前格式文件。</li>"
-            "<li>右上角“人脸”只检测当前大图；“适应 / 填充”切换预览方式。</li>"
+            "<li>右上角“人脸”只检测当前大图：点击人脸框可命名归组，也可直接在照片上拖拽框选并命名。</li>"
             "</ul>"
             "<p><b>拖拽更新</b></p>"
             "<ul>"
@@ -764,6 +824,7 @@ TUTORIALS = {
             "<ul>"
             "<li>Keep / Reject flags sit next to the stars. The filter button is now beside the flags; click it to filter by text or marks.</li>"
             "<li>Format buttons after the filename: single-click to switch format, double-click to open with the associated app.</li>"
+            "<li>Face at the top right detects faces only in the current large preview: click a box to name it, or drag directly on the photo to draw and name a face box. Fit / Fill switches the preview scaling.</li>"
             "</ul>"
             "<p><b>Portable updates</b></p>"
             "<ul>"
@@ -1142,6 +1203,11 @@ class SettingsDialog(QDialog):
         self.motion = QComboBox(); self.motion.addItems(["完整 · 错开淡入", "精简 · 即时状态", "关闭装饰动效"] if not en else ["Full · staggered fade", "Reduced · instant feedback", "Off"])
         self.motion.setCurrentIndex({"full": 0, "reduced": 1, "off": 2}.get(host.prefs.value("motion", "full"), 0))
         page.addWidget(self._row("动效" if not en else "Motion", "选择界面动画的丰富程度。" if not en else "Choose how much interface motion to use.", self.motion, control_width=260))
+        self.guide_button = QPushButton("重新播放新手引导" if not en else "Replay quick tour")
+        self.guide_button.setObjectName("quiet")
+        self.guide_button.setToolTip("重新查看带半透明遮罩和动图讲解的新手引导" if not en else "Replay the spotlight tour with animated explanations")
+        self.guide_button.clicked.connect(self._replay_guide)
+        page.addWidget(self._row("新手引导" if not en else "Quick tour", "重新查看带遮罩和动图演示的新手教程。" if not en else "Replay the spotlight tour with animated explanations.", self.guide_button, control_width=260))
         self.shortcut = QComboBox(); self.shortcut.addItems(["LocalFrame 默认", "Ctrl+数字"] if not en else ["LocalFrame default", "Ctrl + number"])
         self.shortcut.setCurrentIndex(1 if host.prefs.value("shortcuts", "classic") == "lightroom" else 0)
         page.addWidget(self._row("快捷键预设" if not en else "Shortcut preset", "大图工作台中的数字键 1–5 在两种预设下都可直接评分。" if not en else "Number keys 1–5 rate directly in the workbench under either preset.", self.shortcut, control_width=260))
@@ -1277,6 +1343,10 @@ class SettingsDialog(QDialog):
 
     def _show_about(self):
         AboutDialog(self.host).exec()
+
+    def _replay_guide(self):
+        self.accept()
+        QTimer.singleShot(80, self.host.replay_onboarding)
 
     def _copy_feedback_qq(self):
         QApplication.clipboard().setText("2056827535")
@@ -1543,14 +1613,168 @@ class PreviewWorker(QThread):
         except Exception as exc: self.done.emit(self.path, None, str(exc))
 
 
+def _star_path(cx, cy, outer, inner=None):
+    inner = outer * 0.45 if inner is None else inner
+    path = QPainterPath()
+    for i in range(10):
+        angle = -math.pi / 2 + i * math.pi / 5
+        radius = outer if i % 2 == 0 else inner
+        point = QPointF(cx + math.cos(angle) * radius, cy + math.sin(angle) * radius)
+        if i == 0:
+            path.moveTo(point)
+        else:
+            path.lineTo(point)
+    path.closeSubpath()
+    return path
+
+
 class ThumbnailDelegate(FilmCaptionDelegate):
     def __init__(self, host):
         super().__init__(host.cards_view); self.host = host
+
+    def _row_data(self, index):
+        host = self.host
+        row = index.row()
+        if not (0 <= row < len(host.cards)):
+            return row, None, None, MarkState()
+        card = host.cards[row]
+        entry = card.preview_file or next(iter(card.files), None)
+        state = (host.catalog.get_state(card, entry.path) if getattr(host, 'catalog', None) and entry is not None
+                 else (host.catalog.get_state(card) if getattr(host, 'catalog', None) else MarkState()))
+        return row, card, entry, state
+
     def paint(self, painter, option, index):
         host = self.host
         if host.cards_view.iconSize().width() > 0 and 0 <= index.row() < len(host.cards):
             host.request_thumbnail(index.row())
         super().paint(painter, option, index)
+
+    def _paint_placeholder(self, painter, rect, dark):
+        color = QColor(255, 255, 255, 34) if dark else QColor('#b6c1d4')
+        painter.save()
+        painter.setPen(QPen(color, 1.6))
+        glyph = QRectF(rect.center().x() - 15, rect.center().y() - 12, 30, 24)
+        painter.drawRoundedRect(glyph, 4, 4)
+        p = QPainterPath()
+        p.moveTo(glyph.left() + 4, glyph.bottom() - 5)
+        p.lineTo(glyph.left() + 11, glyph.top() + 8)
+        p.lineTo(glyph.left() + 17, glyph.bottom() - 8)
+        p.lineTo(glyph.left() + 22, glyph.top() + 11)
+        p.lineTo(glyph.right() - 4, glyph.bottom() - 5)
+        painter.drawPath(p)
+        painter.setBrush(color)
+        painter.drawEllipse(QPointF(glyph.right() - 7, glyph.top() + 6), 1.8, 1.8)
+        painter.restore()
+
+    def _paint_photo(self, painter, rect, icon, radius, selected, dark):
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(rect), radius, radius)
+        painter.save()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(255, 255, 255, 18) if dark else QColor('#e9eef6'))
+        painter.drawPath(path)
+        if isinstance(icon, QIcon) and not icon.isNull():
+            pixmap = icon.pixmap(QSize(420, 300), QIcon.Mode.Selected if selected else QIcon.Mode.Normal,
+                                 QIcon.State.On if selected else QIcon.State.Off)
+            if not pixmap.isNull():
+                painter.setClipPath(path)
+                scaled = pixmap.scaled(rect.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                       Qt.TransformationMode.SmoothTransformation)
+                sx = max(0, (scaled.width() - rect.width()) // 2)
+                sy = max(0, (scaled.height() - rect.height()) // 2)
+                painter.drawPixmap(QRect(rect), scaled, QRect(sx, sy, rect.width(), rect.height()))
+        else:
+            self._paint_placeholder(painter, rect, dark)
+        painter.restore()
+
+    def _paint_flag_chip(self, painter, x, y, flag, en, anchor_right=False):
+        if flag not in ('keep', 'reject'):
+            return 0
+        is_keep = flag == 'keep'
+        fg = QColor('#7ff0b5') if is_keep else QColor('#ff9d9d')
+        bg = QColor(20, 90, 55, 190) if is_keep else QColor(120, 30, 38, 190)
+        label = ('Keep' if en else '保留') if is_keep else ('Reject' if en else '废弃')
+        mark = '✓' if is_keep else '✕'
+        text = f'{mark} {label}'
+        font = QFont(painter.font()); font.setPointSizeF(max(8.0, font.pointSizeF() - 1.2)); font.setBold(True)
+        painter.save(); painter.setFont(font)
+        width = painter.fontMetrics().horizontalAdvance(text) + 16
+        left = x - width if anchor_right else x
+        rect = QRectF(left, y, width, 22)
+        painter.setPen(QPen(QColor(fg.red(), fg.green(), fg.blue(), 120), 1))
+        painter.setBrush(bg)
+        painter.drawRoundedRect(rect, 11, 11)
+        painter.setPen(fg)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+        painter.restore()
+        return width
+
+    def paint_grid_card(self, painter, option, index):
+        row, card, entry, state = self._row_data(index)
+        host = self.host
+        dark = bool(getattr(host, '_dark_theme', True))
+        en = getattr(host, 'language', 'zh') == 'en'
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        accent = QColor(self.marker_color or option.palette.highlight().color())
+        text_color = option.palette.color(QPalette.ColorRole.Text)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = option.rect.adjusted(5, 5, -5, -5)
+        if selected:
+            bg = QColor(accent); bg.setAlpha(46 if dark else 28)
+            border = QColor(accent); border.setAlpha(190)
+        elif hovered:
+            bg = QColor(255, 255, 255, 30) if dark else QColor(255, 255, 255, 246)
+            border = QColor(accent); border.setAlpha(115)
+        else:
+            bg = QColor(255, 255, 255, 15) if dark else QColor(255, 255, 255, 232)
+            border = QColor(255, 255, 255, 26) if dark else QColor('#dce3ef')
+        painter.setPen(QPen(border, 1)); painter.setBrush(bg)
+        painter.drawRoundedRect(QRectF(rect), 16, 16)
+        line_height = option.fontMetrics.lineSpacing()
+        text_h = line_height * 2 + 4
+        image_rect = QRect(rect.x() + 9, rect.y() + 9, rect.width() - 18, max(20, rect.height() - text_h - 18))
+        self._paint_photo(painter, image_rect, index.data(Qt.ItemDataRole.DecorationRole), 11, selected, dark)
+
+        rating = int(getattr(state, 'rating', 0) or 0)
+        flag = str(getattr(state, 'flag', '') or '')
+        file_count = len(getattr(card, 'files', ()) or ()) if card is not None else 1
+        if rating > 0:
+            chip = QRectF(image_rect.right() - 48, image_rect.top() + 7, 41, 23)
+            painter.setPen(QPen(QColor(255, 255, 255, 52), 1)); painter.setBrush(QColor(12, 16, 26, 180))
+            painter.drawRoundedRect(chip, 11.5, 11.5)
+            painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor('#f4c453'))
+            painter.drawPath(_star_path(chip.left() + 12, chip.center().y(), 5.8, 2.7))
+            painter.setPen(QColor('#ffffff')); font = QFont(option.font); font.setPointSizeF(max(8.0, font.pointSizeF() - 1.2)); font.setBold(True)
+            painter.setFont(font)
+            painter.drawText(QRectF(chip.left() + 20, chip.top(), 18, chip.height()), Qt.AlignmentFlag.AlignCenter, str(rating))
+        if flag:
+            self._paint_flag_chip(painter, image_rect.left() + 7, image_rect.top() + 7, flag, en)
+        if file_count > 1:
+            count_text = f'{file_count} ' + ('files' if en else '张')
+            font = QFont(option.font); font.setPointSizeF(max(8.0, font.pointSizeF() - 1.4))
+            painter.setFont(font)
+            cw = painter.fontMetrics().horizontalAdvance(count_text) + 14
+            chip = QRectF(image_rect.right() - cw - 7, image_rect.bottom() - 29, cw, 22)
+            painter.setPen(QPen(QColor(255, 255, 255, 52), 1)); painter.setBrush(QColor(12, 16, 26, 180))
+            painter.drawRoundedRect(chip, 11, 11)
+            painter.setPen(QColor('#f0f4ff')); painter.drawText(chip, Qt.AlignmentFlag.AlignCenter, count_text)
+
+        name = entry.path.name if entry is not None else str(getattr(card, 'label', '') or '')
+        ext = entry.path.suffix.upper().lstrip('.') if entry is not None else ''
+        extras = [x for x in (ext, format_bytes(entry.size) if entry is not None and getattr(entry, 'size', None) is not None else '') if x]
+        second = '  ·  '.join(extras)
+        text_rect = QRect(rect.x() + 11, image_rect.bottom() + 5, rect.width() - 22, line_height)
+        painter.setFont(option.font); painter.setPen(text_color)
+        painter.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         painter.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, text_rect.width()))
+        muted = QColor(text_color); muted.setAlpha(165)
+        painter.setPen(muted)
+        second_rect = QRect(text_rect.x(), text_rect.y() + line_height, text_rect.width(), line_height)
+        painter.drawText(second_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         painter.fontMetrics().elidedText(second, Qt.TextElideMode.ElideMiddle, second_rect.width()))
+        painter.restore()
 
 class FacePreviewWorker(QThread):
     ready = Signal(object, str)
@@ -3217,6 +3441,687 @@ class Fullscreen(QDialog):
         if e.key()==Qt.Key.Key_X: self.host.cycle_flag(); self.refresh(); return
         super().keyPressEvent(e)
 
+class GuideCloseButton(QPushButton):
+    """Prominent red X painted directly, independent of system font glyphs."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(32, 32)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        color = QColor('#ffffff') if self.underMouse() else QColor('#dc2626')
+        painter.setPen(QPen(color, 2.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        c = QPointF(self.width() / 2.0, self.height() / 2.0)
+        r = 5.2
+        painter.drawLine(c + QPointF(-r, -r), c + QPointF(r, r))
+        painter.drawLine(c + QPointF(r, -r), c + QPointF(-r, r))
+        painter.end()
+
+
+class GuideDots(QWidget):
+    """Small progress indicator for the onboarding card."""
+
+    def __init__(self, count=5, parent=None):
+        super().__init__(parent)
+        self.count = count
+        self.current = 0
+        self.setFixedSize(max(1, count) * 16, 16)
+
+    def set_current(self, index):
+        self.current = index
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        for i in range(self.count):
+            if i == self.current:
+                painter.setBrush(QColor('#4f63d9'))
+                painter.drawRoundedRect(QRectF(i * 16, 5, 12, 6), 3, 3)
+            else:
+                painter.setBrush(QColor('#c7d0e2'))
+                painter.drawEllipse(QPointF(i * 16 + 6, 8), 3, 3)
+        painter.end()
+
+
+class GuideIllustration(QWidget):
+    """Animated mini illustration shown above each onboarding explanation."""
+
+    def __init__(self, en=False, parent=None):
+        super().__init__(parent)
+        self.en = en
+        self.step = 0
+        self.phase = 0.0
+        self.setMinimumHeight(116)
+        self.setMaximumHeight(120)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def set_step(self, step):
+        self.step = step
+        self.phase = 0.0
+        self.update()
+
+    def set_phase(self, phase):
+        self.phase = phase
+        self.update()
+
+    @staticmethod
+    def _star(painter, cx, cy, outer, color, filled=True):
+        path = _star_path(cx, cy, outer, outer * 0.46)
+        if filled:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+        else:
+            painter.setPen(QPen(color, 1.4))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(path)
+
+    @staticmethod
+    def _face(painter, center, radius, color, ink):
+        rect = QRectF(center.x() - radius, center.y() - radius, radius * 2, radius * 2)
+        path = QPainterPath()
+        path.addEllipse(rect)
+        painter.save()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        painter.drawPath(path)
+        painter.setClipPath(path)
+        painter.setBrush(ink)
+        painter.drawEllipse(QPointF(center.x(), center.y() - radius * 0.14), radius * 0.34, radius * 0.36)
+        shoulders = QPainterPath()
+        shoulders.addRoundedRect(QRectF(center.x() - radius * 0.58, center.y() + radius * 0.26, radius * 1.16, radius * 0.9), radius * 0.4, radius * 0.4)
+        painter.drawPath(shoulders)
+        painter.restore()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        clip = QPainterPath()
+        clip.addRoundedRect(rect, 14, 14)
+        painter.setClipPath(clip)
+        gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
+        gradient.setColorAt(0.0, QColor('#f3f6ff'))
+        gradient.setColorAt(1.0, QColor('#e7eeff'))
+        painter.fillRect(rect, QBrush(gradient))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(88, 111, 232, 24))
+        painter.drawEllipse(QPointF(rect.right() - 22, rect.top() + 6), 42, 42)
+        painter.setBrush(QColor(244, 196, 83, 34))
+        painter.drawEllipse(QPointF(rect.left() + 20, rect.bottom() - 4), 28, 28)
+        draw = getattr(self, f'_draw_step_{self.step}', self._draw_step_0)
+        draw(painter, rect, self.phase)
+        painter.end()
+
+    def _draw_step_0(self, painter, rect, phase):
+        cx, top = rect.center().x(), rect.top()
+        folder = QRectF(cx - 68, top + 17, 136, 82)
+        painter.setPen(QPen(QColor('#c9d5ee'), 1.2))
+        painter.setBrush(QColor('#ffffff'))
+        painter.drawRoundedRect(folder, 12, 12)
+        tab = QPainterPath()
+        tab.addRoundedRect(QRectF(folder.left() + 12, folder.top() - 7, 42, 18), 7, 7)
+        painter.setBrush(QColor('#ffffff')); painter.drawPath(tab)
+        for i, offset in enumerate((10, 0)):
+            card = QRectF(folder.left() + 14 + offset, folder.top() + 12 + offset * .6, 92, 56)
+            painter.setPen(QPen(QColor('#d6e0f2'), 1)); painter.setBrush(QColor('#f9fbff'))
+            painter.drawRoundedRect(card, 8, 8)
+        card = QRectF(folder.left() + 10, folder.top() + 10, 96, 58)
+        painter.setPen(QPen(QColor('#c3d0e9'), 1)); painter.setBrush(QColor('#ffffff'))
+        painter.drawRoundedRect(card, 8, 8)
+        landscape = QRectF(card.left() + 4, card.top() + 4, card.width() - 8, card.height() - 8)
+        grad = QLinearGradient(landscape.topLeft(), landscape.bottomRight())
+        grad.setColorAt(0, QColor('#7fa5ff')); grad.setColorAt(.55, QColor('#b9a9ff')); grad.setColorAt(1, QColor('#f6b9a1'))
+        painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QBrush(grad))
+        painter.drawRoundedRect(landscape, 5, 5)
+        painter.setBrush(QColor('#ffe7a8')); painter.drawEllipse(QPointF(landscape.right() - 16, landscape.top() + 14), 6, 6)
+        mountain = QPainterPath()
+        mountain.moveTo(landscape.left() + 4, landscape.bottom() - 3)
+        mountain.lineTo(landscape.left() + 26, landscape.top() + 24)
+        mountain.lineTo(landscape.left() + 44, landscape.bottom() - 10)
+        mountain.lineTo(landscape.left() + 58, landscape.top() + 30)
+        mountain.lineTo(landscape.right() - 3, landscape.bottom() - 3)
+        mountain.closeSubpath()
+        painter.setBrush(QColor(30, 45, 90, 120)); painter.drawPath(mountain)
+        sweep = (phase * 1.8) % 1.0
+        sx = card.left() + 6 + sweep * (card.width() - 12)
+        band = QRectF(max(card.left() + 4, sx - 22), card.top() + 4, min(22, sx - card.left() - 4), card.height() - 8)
+        if band.width() > 0:
+            painter.setBrush(QColor(255, 255, 255, 48)); painter.drawRect(band)
+        painter.setPen(QPen(QColor('#4f63d9'), 2.2)); painter.drawLine(QPointF(sx, card.top() + 4), QPointF(sx, card.bottom() - 4))
+        badge_c = QPointF(folder.right() - 8, folder.bottom() - 6)
+        pop = 0.78 + 0.22 * math.sin(min(1.0, sweep * 2.4) * math.pi)
+        painter.setPen(QPen(QColor('#ffffff'), 2.0)); painter.setBrush(QColor('#39a66b'))
+        painter.drawEllipse(badge_c, 11 * pop, 11 * pop)
+        check = QPainterPath()
+        check.moveTo(badge_c.x() - 5, badge_c.y())
+        check.lineTo(badge_c.x() - 1.5, badge_c.y() + 3.6)
+        check.lineTo(badge_c.x() + 5, badge_c.y() - 3.6)
+        painter.setPen(QPen(QColor('#ffffff'), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.drawPath(check)
+
+    def _draw_step_1(self, painter, rect, phase):
+        cx, top = rect.center().x(), rect.top()
+        bar = QRectF(cx - 132, top + 28, 264, 42)
+        painter.setPen(QPen(QColor(255, 255, 255, 18), 1)); painter.setBrush(QColor('#1c2333'))
+        painter.drawRoundedRect(bar, 21, 21)
+        cycle = (phase * 2.0) % 1.0
+        lit = min(5, int(cycle * 6) + 1)
+        active = min(4, lit - 1)
+        for i in range(5):
+            sx = bar.left() + 28 + i * 28
+            filled = i < lit
+            color = QColor('#f4c453') if filled else QColor('#6d7892')
+            if i == active and cycle < 0.9:
+                pulse = 1.0 + 0.16 * math.sin(cycle * math.pi * 2)
+                painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor(244, 196, 83, 45))
+                painter.drawEllipse(QPointF(sx, bar.center().y()), 15 * pulse, 15 * pulse)
+            self._star(painter, sx, bar.center().y(), 8.2, color, filled)
+        painter.setPen(QPen(QColor('#6fe3a5'), 1.8)); painter.setBrush(QColor(111, 227, 165, 32))
+        keep_c = QPointF(bar.right() - 66, bar.center().y())
+        painter.drawEllipse(keep_c, 11, 11)
+        painter.setPen(QPen(QColor('#6fe3a5'), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.drawLine(QPointF(keep_c.x() - 4.5, keep_c.y()), QPointF(keep_c.x() - 1.5, keep_c.y() + 3))
+        painter.drawLine(QPointF(keep_c.x() - 1.5, keep_c.y() + 3), QPointF(keep_c.x() + 4.5, keep_c.y() - 3.5))
+        painter.setPen(QPen(QColor('#ff8a8a'), 1.8)); painter.setBrush(QColor(255, 138, 138, 28))
+        reject_c = QPointF(bar.right() - 32, bar.center().y())
+        painter.drawEllipse(reject_c, 11, 11)
+        painter.setPen(QPen(QColor('#ff8a8a'), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(QPointF(reject_c.x() - 3.5, reject_c.y() - 3.5), QPointF(reject_c.x() + 3.5, reject_c.y() + 3.5))
+        painter.drawLine(QPointF(reject_c.x() + 3.5, reject_c.y() - 3.5), QPointF(reject_c.x() - 3.5, reject_c.y() + 3.5))
+        for i, width in enumerate((122, 86, 54)):
+            painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor(90, 108, 160, 42))
+            painter.drawRoundedRect(QRectF(cx - 20 - width / 2, top + 82 + i * 8, width, 4), 2, 2)
+
+    def _draw_step_2(self, painter, rect, phase):
+        cx, top = rect.center().x(), rect.top()
+        panel = QRectF(cx - 122, top + 13, 138, 90)
+        painter.setPen(QPen(QColor('#cfd9ee'), 1.2)); painter.setBrush(QColor('#ffffff'))
+        painter.drawRoundedRect(panel, 12, 12)
+        painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor('#eef2fa'))
+        painter.drawRoundedRect(QRectF(panel.left() + 10, panel.top() + 10, panel.width() - 20, 13), 6, 6)
+        for i in range(5):
+            sx = panel.left() + 19 + i * 19
+            hovered = i == 2
+            self._star(painter, sx, panel.top() + 38, 6.2, QColor('#f4c453') if hovered else QColor('#aeb9cf'), hovered)
+        for i in range(2):
+            pill = QRectF(panel.left() + 10, panel.top() + 53 + i * 18, panel.width() - 20, 13)
+            painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor('#eef2fa') if i == 0 else QColor('#e8edff'))
+            painter.drawRoundedRect(pill, 6, 6)
+            painter.setBrush(QColor('#b3c0d8') if i == 0 else QColor('#7c8ff0'))
+            painter.drawRoundedRect(QRectF(pill.left() + 6, pill.center().y() - 2, pill.width() * .42, 4), 2, 2)
+        slide = max(0.0, min(1.0, (phase * 2.0) % 1.0 * 3.0))
+        fly = QRectF(cx + 30 + 14 * (1 - slide), top + 20, 96, 76)
+        painter.setPen(QPen(QColor(79, 99, 217, 115), 1.2)); painter.setBrush(QColor('#ffffff'))
+        painter.drawRoundedRect(fly, 11, 11)
+        rows = (('≥ 3 ★', False), ('Keep' if self.en else '只看保留', False), ('Reject' if self.en else '排除废弃', True))
+        for i, (label, hot) in enumerate(rows):
+            row = QRectF(fly.left() + 8, fly.top() + 8 + i * 20, fly.width() - 16, 16)
+            if hot:
+                painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor(79, 99, 217, 28))
+                painter.drawRoundedRect(row, 6, 6)
+            painter.setPen(QColor('#27324c') if not hot else QColor('#3f52c3'))
+            font = QFont('Microsoft YaHei UI'); font.setPointSizeF(7.8); font.setBold(hot)
+            painter.setFont(font)
+            painter.drawText(row, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, '  ' + label)
+        if slide > 0.15:
+            hover_pt = QPointF(panel.left() + 19 + 2 * 19, panel.top() + 38)
+            painter.setPen(QPen(QColor(79, 99, 217, 140), 1.4, Qt.PenStyle.DashLine))
+            painter.drawLine(hover_pt + QPointF(8, 0), QPointF(fly.left(), fly.top() + 16))
+
+    def _draw_step_3(self, painter, rect, phase):
+        cx, top = rect.center().x(), rect.top()
+        frame = QRectF(cx - 142, top + 16, 284, 86)
+        painter.setPen(QPen(QColor('#cfd9ee'), 1.2)); painter.setBrush(QColor('#ffffff'))
+        painter.drawRoundedRect(frame, 12, 12)
+        image = QRectF(frame.left() + 8, frame.top() + 8, frame.width() - 16, frame.height() - 34)
+        grad = QLinearGradient(image.topLeft(), image.bottomRight())
+        grad.setColorAt(0, QColor('#7fa5ff')); grad.setColorAt(.55, QColor('#b9a9ff')); grad.setColorAt(1, QColor('#f6b9a1'))
+        painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QBrush(grad))
+        painter.drawRoundedRect(image, 7, 7)
+        # Mini format toolbar at the bottom-right.
+        bar = QRectF(frame.left() + 8, frame.bottom() - 24, frame.width() - 16, 18)
+        painter.setBrush(QColor(16, 21, 34, 194)); painter.drawRoundedRect(bar, 9, 9)
+        labels = ('RAW', 'JPG', 'PSD')
+        select = int((phase * 2.0) % 1.0 * 3)
+        active_label = labels[select]
+        pulse = 0.5 + 0.5 * math.sin(phase * math.pi * 6)
+        font = QFont('Consolas'); font.setPointSizeF(7.4); font.setBold(True); painter.setFont(font)
+        chip_x = bar.right() - 8
+        active_chip = None
+        for label in ('PSD', 'JPG', 'RAW'):
+            width = 38.0
+            chip_x -= width
+            chip = QRectF(chip_x, bar.top() + 2, width, bar.height() - 4)
+            active = label == active_label
+            if active:
+                painter.setPen(QPen(QColor('#b9c7ff'), 1.0))
+                painter.setBrush(QColor(79, 99, 217, 215 + int(30 * pulse)))
+                painter.drawRoundedRect(chip, 6, 6)
+                painter.setPen(QColor('#ffffff'))
+                active_chip = QRectF(chip)
+            else:
+                painter.setPen(QPen(QColor(255, 255, 255, 60), 1.0)); painter.setBrush(QColor(255, 255, 255, 24))
+                painter.drawRoundedRect(chip, 6, 6)
+                painter.setPen(QColor(226, 232, 246, 220))
+            painter.drawText(chip, Qt.AlignmentFlag.AlignCenter, label)
+            chip_x -= 5
+        if active_chip is not None:
+            ripple = active_chip.adjusted(-2 - 2 * pulse, -2 - 2 * pulse, 2 + 2 * pulse, 2 + 2 * pulse)
+            ring = QColor('#9fb1ff'); ring.setAlpha(int(110 * (1.0 - pulse)))
+            painter.setBrush(Qt.BrushStyle.NoBrush); painter.setPen(QPen(ring, 1.4))
+            painter.drawRoundedRect(ripple, 8, 8)
+            painter.setPen(QPen(QColor('#ffffff'), 1.2)); painter.setBrush(QColor('#ffffff'))
+            painter.drawEllipse(QPointF(active_chip.center().x(), active_chip.center().y() + 13), 2.6 + pulse * 1.2, 2.6 + pulse * 1.2)
+        # Double-click opens the original in the system app.
+        ext = QRectF(image.right() - 36, image.top() + 6, 30, 19)
+        painter.setPen(QPen(QColor(255, 255, 255, 130), 1.0)); painter.setBrush(QColor(12, 16, 26, 176))
+        painter.drawRoundedRect(ext, 6, 6)
+        painter.setPen(QColor('#ffffff'))
+        font = QFont('Consolas'); font.setPointSizeF(7.4); font.setBold(True); painter.setFont(font)
+        painter.drawText(ext, Qt.AlignmentFlag.AlignCenter, '2x')
+
+    def _draw_step_4(self, painter, rect, phase):
+        cx, top = rect.center().x(), rect.top()
+        win = QRectF(cx - 142, top + 14, 284, 84)
+        painter.setPen(QPen(QColor('#cfd9ee'), 1.2)); painter.setBrush(QColor('#ffffff'))
+        painter.drawRoundedRect(win, 12, 12)
+        photo = QRectF(win.left() + 8, win.top() + 8, win.width() - 16, win.height() - 16)
+        grad = QLinearGradient(photo.topLeft(), photo.bottomRight())
+        grad.setColorAt(0, QColor('#e3ebff')); grad.setColorAt(1, QColor('#c9d6f7'))
+        painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QBrush(grad)); painter.drawRoundedRect(photo, 8, 8)
+        # Top-right Face button pulses on.
+        btn = QRectF(photo.right() - 68, photo.top() + 7, 60, 21)
+        pulse = 0.5 + 0.5 * math.sin(phase * math.pi * 2)
+        painter.setPen(QPen(QColor('#c3d0ff'), 1.3)); painter.setBrush(QColor(79, 99, 217, 180 + int(65 * pulse)))
+        painter.drawRoundedRect(btn, 10, 10)
+        painter.setPen(QColor('#ffffff'))
+        font = QFont('Microsoft YaHei UI'); font.setPointSizeF(8.0); font.setBold(True); painter.setFont(font)
+        painter.drawText(btn, Qt.AlignmentFlag.AlignCenter, 'Face' if self.en else '人脸')
+        if pulse > 0.55:
+            soft = QColor(79, 99, 217); soft.setAlpha(int(70 * (1.0 - pulse) * 2))
+            painter.setPen(QPen(soft, 1.0)); painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(btn.adjusted(-3, -3, 3, 3), 12, 12)
+        # Face and animated detection box.
+        face_c = QPointF(photo.left() + 76, photo.center().y())
+        self._face(painter, face_c, 18, QColor('#dfe7ff'), QColor('#5266c7'))
+        sweep = (phase * 1.7) % 1.0
+        appear = min(1.0, sweep * 3.2)
+        box = QRectF(face_c.x() - 27 + 6 * (1 - appear), face_c.y() - 25 + 6 * (1 - appear),
+                     54 - 12 * (1 - appear), 50 - 12 * (1 - appear))
+        accent = QColor('#3f9b6d'); accent.setAlpha(int(70 + 150 * appear))
+        fill = QColor('#7cf0a8'); fill.setAlpha(int(14 + 28 * appear))
+        painter.setPen(QPen(accent, 2.0)); painter.setBrush(fill)
+        painter.drawRoundedRect(box, 8, 8)
+        if sweep > 0.42:
+            label = QRectF(box.left() - 3, box.top() - 16, 58, 14)
+            painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor(12, 15, 23, 214))
+            painter.drawRoundedRect(label, 6, 6)
+            painter.setPen(QColor('#eef3ff'))
+            font = QFont('Microsoft YaHei UI'); font.setPointSizeF(7.4); font.setBold(True); painter.setFont(font)
+            painter.drawText(label, Qt.AlignmentFlag.AlignCenter, 'Name' if self.en else '已命名')
+        # Scanning line glides across the photo.
+        sx = photo.left() + 10 + sweep * (photo.width() - 20)
+        line = QColor(79, 99, 217); line.setAlpha(int(145 * (1.0 - abs(sweep - 0.5) * 1.4)))
+        painter.setPen(QPen(line, 1.4))
+        painter.drawLine(QPointF(sx, photo.top() + 3), QPointF(sx, photo.bottom() - 3))
+
+    def _draw_step_5(self, painter, rect, phase):
+        cx, top = rect.center().x(), rect.top()
+        win = QRectF(cx - 142, top + 14, 284, 84)
+        painter.setPen(QPen(QColor('#cfd9ee'), 1.2)); painter.setBrush(QColor('#ffffff'))
+        painter.drawRoundedRect(win, 12, 12)
+        photo = QRectF(win.left() + 8, win.top() + 8, win.width() - 16, win.height() - 16)
+        grad = QLinearGradient(photo.topLeft(), photo.bottomRight())
+        grad.setColorAt(0, QColor('#dbe5ff')); grad.setColorAt(1, QColor('#c4b8f2'))
+        painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QBrush(grad)); painter.drawRoundedRect(photo, 8, 8)
+        face_c = QPointF(photo.left() + 168, photo.center().y() + 2)
+        self._face(painter, face_c, 18, QColor('#f2e6ff'), QColor('#6d4c9a'))
+        cycle = (phase * 1.35) % 1.0
+        progress = 0.24 + 0.76 * min(1.0, cycle / 0.62)
+        start = QPointF(face_c.x() - 46, face_c.y() - 29)
+        finish = QPointF(face_c.x() + 46, face_c.y() + 29)
+        end = QPointF(start.x() + (finish.x() - start.x()) * progress,
+                      start.y() + (finish.y() - start.y()) * progress)
+        box = QRectF(start, end).normalized()
+        painter.setPen(QPen(QColor('#2f9565'), 2.0, Qt.PenStyle.DashLine))
+        fill = QColor('#7cf0a8'); fill.setAlpha(40)
+        painter.setBrush(fill); painter.drawRoundedRect(box, 8, 8)
+        # Crosshair cursor tracks the drag corner.
+        if progress < 1.0:
+            cursor = end
+            painter.setPen(QPen(QColor('#ffffff'), 1.2))
+            painter.drawLine(QPointF(cursor.x() - 5, cursor.y()), QPointF(cursor.x() + 5, cursor.y()))
+            painter.drawLine(QPointF(cursor.x(), cursor.y() - 5), QPointF(cursor.x(), cursor.y() + 5))
+            painter.setPen(QPen(QColor('#2f9565'), 1.1)); painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(cursor, 4.0, 4.0)
+        if cycle > 0.58:
+            fade = min(1.0, (cycle - 0.58) / 0.12)
+            label = QRectF(box.left() - 4, box.top() - 17, 62, 15)
+            bg = QColor(12, 15, 23, int(210 * fade)); painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(bg); painter.drawRoundedRect(label, 6, 6)
+            ink = QColor('#eef3ff'); ink.setAlpha(int(255 * fade)); painter.setPen(ink)
+            font = QFont('Microsoft YaHei UI'); font.setPointSizeF(7.6); font.setBold(True); painter.setFont(font)
+            painter.drawText(label, Qt.AlignmentFlag.AlignCenter, 'Name' if self.en else '小明')
+
+    def _draw_step_6(self, painter, rect, phase):
+        cx, top = rect.center().x(), rect.top()
+        group = QRectF(cx + 6, top + 17, 132, 84)
+        pulse = 0.5 + 0.5 * math.sin(phase * math.pi * 2)
+        painter.setPen(QPen(QColor(79, 99, 217, 95 + int(60 * pulse)), 1.4))
+        painter.setBrush(QColor('#ffffff'))
+        painter.drawRoundedRect(group, 14, 14)
+        colors = (('#c7d6ff', '#5266c7'), ('#ffd8c7', '#c56d47'), ('#cdeedd', '#308a62'), ('#e8d7ff', '#7651b5'))
+        targets = [QPointF(group.left() + 34 + i * 32, group.top() + 31) for i in range(3)]
+        for i in range(3):
+            wx = math.sin(phase * math.pi * 2 + i * 1.7) * 2.5
+            wy = math.cos(phase * math.pi * 2 + i * 1.3) * 3.0
+            center = QPointF(cx - 122 + i * 38, top + 58 + wy)
+            # animated connecting strand
+            painter.setPen(QPen(QColor(79, 99, 217, 100), 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            path = QPainterPath()
+            path.moveTo(center.x() + 17, center.y())
+            path.cubicTo(center.x() + 55, center.y() - 18, group.left() - 36, group.top() + 30, group.left() + 2, group.top() + 32)
+            painter.setBrush(Qt.BrushStyle.NoBrush); painter.drawPath(path)
+            travel = (phase + i * .18) % 1.0
+            pt = path.pointAtPercent(travel)
+            painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor('#4f63d9'))
+            painter.drawEllipse(pt, 2.6, 2.6)
+            self._face(painter, center + QPointF(wx, 0), 17, QColor(colors[i][0]), QColor(colors[i][1]))
+        for i, center in enumerate(targets):
+            self._face(painter, center, 12.5, QColor(colors[i][0]), QColor(colors[i][1]))
+        painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor('#eef2ff'))
+        label = QRectF(group.left() + 20, group.bottom() - 25, group.width() - 40, 16)
+        painter.drawRoundedRect(label, 8, 8)
+        painter.setPen(QColor('#3f52c3'))
+        font = QFont('Microsoft YaHei UI'); font.setPointSizeF(7.6); font.setBold(True); painter.setFont(font)
+        painter.drawText(label, Qt.AlignmentFlag.AlignCenter, ('Person A' if self.en else '人物分组') + ' · 3')
+
+    def _draw_step_7(self, painter, rect, phase):
+        cx, top = rect.center().x(), rect.top()
+        win = QRectF(cx - 144, top + 19, 122, 78)
+        painter.setPen(QPen(QColor('#cfd9ee'), 1.2)); painter.setBrush(QColor('#ffffff'))
+        painter.drawRoundedRect(win, 11, 11)
+        painter.setPen(Qt.PenStyle.NoPen)
+        for i, color in enumerate(('#ff8a8a', '#f4c453', '#6fe3a5')):
+            painter.setBrush(QColor(color)); painter.drawEllipse(QPointF(win.left() + 13 + i * 9, win.top() + 10), 2.6, 2.6)
+        thumb = QRectF(win.left() + 10, win.top() + 19, win.width() - 20, win.height() - 29)
+        grad = QLinearGradient(thumb.topLeft(), thumb.bottomRight())
+        grad.setColorAt(0, QColor('#7fa5ff')); grad.setColorAt(1, QColor('#c3b3ff'))
+        painter.setBrush(QBrush(grad)); painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRoundedRect(thumb, 7, 7)
+        painter.setBrush(QColor(255, 255, 255, 60)); painter.drawEllipse(QPointF(thumb.center().x(), thumb.center().y() + 6), 20, 12)
+        # rotating gear on the window corner
+        gear_c = QPointF(win.right() - 4, win.top() + 4)
+        angle = phase * math.pi * 2
+        painter.save(); painter.translate(gear_c); painter.rotate(math.degrees(angle))
+        painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor('#4f63d9'))
+        for i in range(8):
+            painter.save(); painter.rotate(i * 45); painter.drawRoundedRect(QRectF(-2, -15, 4, 8), 1.5, 1.5); painter.restore()
+        painter.drawEllipse(QPointF(0, 0), 10, 10)
+        painter.setBrush(QColor('#ffffff')); painter.drawEllipse(QPointF(0, 0), 4.2, 4.2)
+        painter.restore()
+        # update package
+        pkg = QRectF(cx + 58, top + 14, 72, 86)
+        painter.setPen(QPen(QColor(79, 99, 217, 120), 1.3)); painter.setBrush(QColor('#ffffff'))
+        painter.drawRoundedRect(pkg, 12, 12)
+        painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor('#eef2ff'))
+        painter.drawRoundedRect(QRectF(pkg.left() + 12, pkg.top() + 26, pkg.width() - 24, 36), 7, 7)
+        painter.setPen(QColor('#4f63d9'))
+        font = QFont('Consolas'); font.setPointSizeF(10); font.setBold(True); painter.setFont(font)
+        painter.drawText(QRectF(pkg.left() + 12, pkg.top() + 26, pkg.width() - 24, 36), Qt.AlignmentFlag.AlignCenter, 'ZIP')
+        drop = (phase * 1.8) % 1.0
+        ay = pkg.top() + 6 + drop * 13
+        painter.setPen(QPen(QColor('#4f63d9'), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(QPointF(pkg.center().x(), ay), QPointF(pkg.center().x(), ay + 11))
+        arrow = QPainterPath(); arrow.moveTo(pkg.center().x() - 4.5, ay + 7); arrow.lineTo(pkg.center().x(), ay + 12); arrow.lineTo(pkg.center().x() + 4.5, ay + 7)
+        painter.setBrush(Qt.BrushStyle.NoBrush); painter.drawPath(arrow)
+        # progress bar
+        track = QRectF(cx - 66, top + 101, 132, 6)
+        painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor('#dbe4f5')); painter.drawRoundedRect(track, 3, 3)
+        progress = min(1.0, (phase * 1.6) % 1.0 + 0.15)
+        painter.setBrush(QColor('#4f63d9')); painter.drawRoundedRect(QRectF(track.left(), track.top(), max(6, track.width() * progress), track.height()), 3, 3)
+
+
+class OnboardingOverlay(QWidget):
+    """First-run tour: dimmed backdrop, spotlight cut-out, animated card."""
+
+    STEPS = (
+        ("选择素材，开始扫描", "从左侧选择本地素材目录并重新扫描。LocalFrame 只读取本地图片，不移动、不修改原文件；RAW 与 JPG / PSD 会自动使用同名预览。"),
+        ("给照片打星和旗标", "在大图底部打星或标记保留 / 废弃：数字键 1–5 直接评分，按 0 清除，按 X 切换旗标；标注只写入本地索引。"),
+        ("用筛选快速收窄范围", "点击漏斗按钮按文件名、≥N 星和「选择 / 排除」旗标组合筛选。鼠标停在星级上会展开右侧菜单，可反复切换包含或排除。"),
+        ("右下角的格式按钮", "同一组照片有多个格式时，右下角会排列 RAW / JPG / PSD 等格式按钮：单击切换当前预览，双击用系统关联程序打开该格式的原文件。"),
+        ("右上角的人脸按钮", "开启大图右上角的「人脸」按钮后，会检测当前照片的人脸并画出人脸框；点击人脸框即可命名并归入人物分组。批量扫描人物请使用左侧「人物」页面。"),
+        ("在大图上框选人脸", "开启「人脸」后，也可以直接在照片上按住鼠标拖拽框住面部，松开即可保存并命名；RAW / JPG 等同源格式会共享人脸框。点击已有人脸框可修改名称，留空则删除该人脸框。"),
+        ("人物分组与归档", "点击「人物」扫描并自动归组；可以锁定分组、手动框选命名，或把同一人物的照片归档到磁盘文件夹。"),
+        ("设置与更新都在这里", "在「设置」里调整主题、动效和识别参数，也可以重新播放这份引导。拖入新版便携包即可更新，LocalFrameData 中的素材与标注会保留。"),
+    )
+    STEPS_EN = (
+        ("Pick a folder and scan", "Choose a local folder on the left and scan. LocalFrame only reads your files and never moves or edits originals; RAW and JPG / PSD share previews."),
+        ("Rate and flag photos", "Use the bottom bar to rate photos or mark Keep / Reject. Number keys 1–5 rate directly, 0 clears, X cycles flags; marks stay in the local index."),
+        ("Narrow results with filters", "Use the funnel button to filter by filename, N+ stars, and include / exclude flags. Hover a star to open the fly-out and toggle include or exclude."),
+        ("Format buttons at bottom right", "When a photo group has several formats, RAW / JPG / PSD buttons appear at the bottom right: click to switch previews, double-click to open that original in your system app."),
+        ("Face button at top right", "Turn on Face at the top right of the large preview to detect faces in the current photo and draw boxes. Click a box to name it and add it to a people group. Use People for batch scanning."),
+        ("Draw a face box on the photo", "With Face enabled, drag on the large photo to draw a box around a face, then release to save and name it. Matching RAW / JPG files share the same box. Click a box to rename it, or leave the name blank to delete it."),
+        ("People groups and archiving", "Open People to scan and group faces automatically. Lock groups, draw and name faces manually, or archive one person's photos into a folder."),
+        ("Settings and updates", "Change theme, motion and recognition settings in Settings, or replay this tour here. Drop a newer portable package to update while keeping LocalFrameData."),
+    )
+
+    def __init__(self, host):
+        super().__init__(host.central)
+        self.host = host
+        self.en = getattr(host, 'language', 'zh') == 'en'
+        self.steps = self.STEPS_EN if self.en else self.STEPS
+        self.step_index = 0
+        self.target_rect = QRect()
+        self.phase = 0.0
+        self._finished = False
+        self.setObjectName('onboardingOverlay')
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+        self.setStyleSheet("""
+            QFrame#guideCard { background: #ffffff; border: 1px solid #e2e7f1; border-radius: 20px; }
+            QLabel#guideBadge { color: #5b6475; font-size: 12px; font-weight: 600; letter-spacing: 1px; background: transparent; }
+            QLabel#guideTitle { color: #111827; font-size: 20px; font-weight: 800; background: transparent; }
+            QLabel#guideBody { color: #1f2937; font-size: 13px; font-weight: 500; background: transparent; }
+            QPushButton#guideClose { color: #dc2626; background: #fff5f5; border: 2px solid #ef4444; border-radius: 16px; font-size: 18px; font-weight: 800; min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; padding: 0; }
+            QPushButton#guideClose:hover { color: #ffffff; background: #ef4444; border-color: #dc2626; }
+            QPushButton#guideSkip { color: #374151; background: transparent; border: 0; padding: 8px 10px; min-height: 20px; font-size: 13px; font-weight: 600; }
+            QPushButton#guideSkip:hover { color: #111827; background: #f3f4f6; border-radius: 8px; }
+            QPushButton#guideNext { color: #ffffff; background: #4f63d9; border: 1px solid #4f63d9; border-radius: 10px; padding: 8px 18px; min-height: 20px; font-size: 13px; font-weight: 700; }
+            QPushButton#guideNext:hover { background: #3f52c4; border-color: #3f52c4; }
+        """)
+        self.card = QFrame(self)
+        self.card.setObjectName('guideCard')
+        self.card.setFixedWidth(420)
+        shadow = QGraphicsDropShadowEffect(self.card)
+        shadow.setBlurRadius(38)
+        shadow.setOffset(0, 10)
+        shadow.setColor(QColor(8, 12, 24, 110))
+        self.card.setGraphicsEffect(shadow)
+        outer = QVBoxLayout(self.card)
+        outer.setContentsMargins(20, 14, 20, 18)
+        outer.setSpacing(9)
+        head = QHBoxLayout(); head.setContentsMargins(0, 0, 0, 0); head.setSpacing(8)
+        self.badge_label = QLabel()
+        self.badge_label.setObjectName('guideBadge')
+        head.addWidget(self.badge_label); head.addStretch()
+        self.close_button = GuideCloseButton()
+        self.close_button.setObjectName('guideClose')
+        self.close_button.setToolTip('关闭引导' if not self.en else 'Close tour')
+        self.close_button.setAccessibleName('关闭新手引导' if not self.en else 'Close tour')
+        self.close_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_button.clicked.connect(lambda: self.finish(True))
+        head.addWidget(self.close_button)
+        outer.addLayout(head)
+        self.illustration = GuideIllustration(self.en)
+        outer.addWidget(self.illustration)
+        self.title_label = QLabel(); self.title_label.setObjectName('guideTitle'); self.title_label.setWordWrap(True)
+        outer.addWidget(self.title_label)
+        self.body_label = QLabel(); self.body_label.setObjectName('guideBody'); self.body_label.setWordWrap(True)
+        self.body_label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        outer.addWidget(self.body_label)
+        footer = QHBoxLayout(); footer.setContentsMargins(0, 2, 0, 0); footer.setSpacing(10)
+        self.dots = GuideDots(len(self.steps))
+        footer.addWidget(self.dots)
+        footer.addStretch()
+        self.skip_button = QPushButton('跳过引导' if not self.en else 'Skip tour')
+        self.skip_button.setObjectName('guideSkip'); self.skip_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.skip_button.clicked.connect(lambda: self.finish(True))
+        footer.addWidget(self.skip_button)
+        self.next_button = QPushButton('下一步' if not self.en else 'Next')
+        self.next_button.setObjectName('guideNext'); self.next_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.next_button.clicked.connect(self.next_step)
+        footer.addWidget(self.next_button)
+        outer.addLayout(footer)
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._tick)
+        self.host.central.installEventFilter(self)
+        self.set_step(0)
+        if host.prefs.value('motion', 'full') != 'off':
+            self._timer.start()
+
+    def eventFilter(self, watched, event):
+        if watched is getattr(self.host, 'central', None) and event.type() == QEvent.Type.Resize:
+            self.setGeometry(self.host.central.rect())
+            self._relayout()
+        return False
+
+    def _tick(self):
+        if self._finished:
+            return
+        self.phase = (self.phase + 0.010) % 1.0
+        self.illustration.set_phase(self.phase)
+        self.update()
+
+    def set_step(self, index):
+        index = max(0, min(len(self.steps) - 1, int(index)))
+        self.step_index = index
+        title, body = self.steps[index]
+        self.badge_label.setText(('Quick tour' if self.en else '新手引导') + f' · {index + 1} / {len(self.steps)}')
+        self.title_label.setText(title)
+        self.body_label.setText(body)
+        self.body_label.setMinimumHeight(max(54, self.body_label.sizeHint().height()))
+        self.dots.set_current(index)
+        self.illustration.set_step(index)
+        self.next_button.setText(('Get started' if self.en else '开始使用') if index == len(self.steps) - 1 else ('Next' if self.en else '下一步'))
+        self.phase = 0.0
+        self._relayout()
+        self.update()
+
+    def next_step(self):
+        if self.step_index >= len(self.steps) - 1:
+            self.finish(False)
+        else:
+            self.set_step(self.step_index + 1)
+
+    def _relayout(self):
+        if not hasattr(self.host, 'central'):
+            return
+        self.setGeometry(self.host.central.rect())
+        self.target_rect = self.host._onboarding_target_rect(self.step_index)
+        self.card.setFixedWidth(min(420, max(320, self.width() - 40)))
+        self.card.layout().activate()
+        hint = self.card.sizeHint()
+        card_h = max(250, hint.height())
+        self.card.setFixedHeight(card_h)
+        cw, ch = self.card.width(), self.card.height()
+        W, H = max(1, self.width()), max(1, self.height())
+        margin, gap = 22, 18
+        t = self.target_rect
+        def clamp_x(x): return max(margin, min(W - cw - margin, int(x)))
+        def clamp_y(y): return max(margin, min(H - ch - margin, int(y)))
+        def overlaps(x, y):
+            r = QRect(x, y, cw, ch)
+            return bool(t.isValid() and not t.isEmpty() and r.intersects(t.adjusted(-6, -6, 6, 6)))
+        candidates = []
+        if t.isValid() and not t.isEmpty():
+            candidates.append((clamp_x(t.center().x() - cw // 2), int(t.bottom() + gap)))
+            candidates.append((clamp_x(t.center().x() - cw // 2), int(t.top() - gap - ch)))
+            candidates.append((int(t.right() + gap), clamp_y(t.center().y() - ch // 2)))
+            candidates.append((int(t.left() - gap - cw), clamp_y(t.center().y() - ch // 2)))
+        candidates.append((clamp_x(W - cw - margin), clamp_y(H - ch - margin)))
+        pos = None
+        for x, y in candidates:
+            if x < margin or y < margin or x + cw > W - margin + 1 or y + ch > H - margin + 1:
+                continue
+            if not overlaps(x, y):
+                pos = (x, y); break
+        if pos is None:
+            pos = (clamp_x(W - cw - margin), clamp_y(H - ch - margin))
+        self.card.move(*pos)
+        self.card.raise_()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        full = QPainterPath()
+        full.setFillRule(Qt.FillRule.OddEvenFill)
+        full.addRect(QRectF(self.rect()))
+        t = self.target_rect
+        if t.isValid() and not t.isEmpty():
+            full.addRoundedRect(QRectF(t), 16, 16)
+        painter.fillPath(full, QColor(8, 12, 22, 172))
+        if t.isValid() and not t.isEmpty():
+            pulse = 0.5 + 0.5 * math.sin(self.phase * math.pi * 2)
+            ring = QRectF(t).adjusted(0.5, 0.5, -0.5, -0.5)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(126, 149, 255, int(70 + 70 * pulse)), 7))
+            painter.drawRoundedRect(ring.adjusted(-2, -2, 2, 2), 18, 18)
+            painter.setPen(QPen(QColor(190, 204, 255, 235), 2.2))
+            painter.drawRoundedRect(ring, 16, 16)
+            # small corner ticks for a crisp spotlight frame
+            painter.setPen(QPen(QColor('#ffffff'), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            ln = 12
+            for corner, dx, dy in ((ring.topLeft(), 1, 1), (ring.topRight(), -1, 1), (ring.bottomLeft(), 1, -1), (ring.bottomRight(), -1, -1)):
+                painter.drawLine(corner + QPointF(dx * 4, dy * 8), corner + QPointF(dx * 4, dy * (4 + ln)))
+                painter.drawLine(corner + QPointF(dx * 8, dy * 4), corner + QPointF(dx * (4 + ln), dy * 4))
+        painter.end()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            if not self.card.geometry().contains(event.position().toPoint()):
+                self.next_step()
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.finish(True); event.accept(); return
+        if event.key() in (Qt.Key.Key_Right, Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.next_step(); event.accept(); return
+        if event.key() == Qt.Key.Key_Left and self.step_index > 0:
+            self.set_step(self.step_index - 1); event.accept(); return
+        super().keyPressEvent(event)
+
+    def finish(self, skipped=True):
+        if self._finished:
+            return
+        self._finished = True
+        self._timer.stop()
+        try:
+            self.host.central.removeEventFilter(self)
+        except Exception:
+            pass
+        try:
+            self.host.prefs.setValue('onboardingSeen', True)
+            self.host.prefs.sync()
+        except Exception:
+            pass
+        if getattr(self.host, '_onboarding_overlay', None) is self:
+            self.host._onboarding_overlay = None
+        self.hide()
+        self.deleteLater()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__(); self.setWindowTitle(f'LocalFrame · 本地选片 · {APP_AUTHOR}'); self.resize(1400,900); self.setMinimumSize(1000,650)
@@ -3251,6 +4156,7 @@ class MainWindow(QMainWindow):
         self._update_worker = None
         self.statusBar().hide()
         self.toast = ToastStack(self.central, getattr(self, "film_area", None))
+        self._onboarding_overlay = None
         self._status_bar.messageRequested.connect(self._show_status_toast)
         self._shortcuts(); self.apply_preferences(); self.showMaximized()
         QTimer.singleShot(0, self._restore_film_height)
@@ -3261,12 +4167,20 @@ class MainWindow(QMainWindow):
         if not os.environ.get('LOCALFRAME_UI_TEST') and self.root and self.prefs.value('autoScan',True,type=bool): self.scan()
         elif not self.root and not os.environ.get('LOCALFRAME_SMOKE_TEST'):
             self.statusBar().showMessage('上次素材目录不可用；请在左侧重新选择。')
+        if self._onboarding_auto_allowed() and not self.prefs.value('onboardingSeen', False, type=bool):
+            QTimer.singleShot(900, self._maybe_show_startup_onboarding)
     def _ui(self):
         central=AmbientRoot(); self.central=central; base=QVBoxLayout(central); base.setContentsMargins(20,20,20,20); base.setSpacing(UI_TOKENS['space_3'])
         split=QSplitter(Qt.Orientation.Horizontal); self.main_splitter=split; split.setObjectName('mainSplitter'); split.setHandleWidth(10); split.setChildrenCollapsible(False)
         base.addWidget(split,1)
         sidebar=GlassFrame(); self.sidebar=sidebar; sidebar.setObjectName('sidebar'); outer_side=QVBoxLayout(sidebar); outer_side.setContentsMargins(UI_TOKENS['sidebar_pad'],UI_TOKENS['sidebar_pad'],UI_TOKENS['sidebar_pad'],UI_TOKENS['sidebar_pad']); outer_side.setSpacing(UI_TOKENS['space_2']); side=outer_side; sidebar.setMinimumWidth(232); sidebar.setMaximumWidth(460); sidebar.setSizePolicy(QSizePolicy.Policy.Preferred,QSizePolicy.Policy.Expanding)
-        brand=QVBoxLayout(); brand.setSpacing(2); title=QLabel('LocalFrame'); title.setObjectName('title'); title.setAccessibleName('LocalFrame 本地选片'); brand.addWidget(title); self.subtitle=QLabel('本地选片 · 源文件保持原位'); self.subtitle.setObjectName('muted'); brand.addWidget(self.subtitle); self.signature=QLabel(f'by {APP_AUTHOR}'); self.signature.setObjectName('muted'); self.signature.setAccessibleName('作者签名'); brand.addWidget(self.signature); side.addLayout(brand)
+        brand=QHBoxLayout(); brand.setSpacing(8); brand.setContentsMargins(0,0,0,4)
+        self.brand_logo=QLabel(); self.brand_logo.setObjectName('brandLogo'); self.brand_logo.setFixedSize(32,32); self.brand_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        _brand_icon=app_icon()
+        if not _brand_icon.isNull(): self.brand_logo.setPixmap(_brand_icon.pixmap(28,28))
+        brand.addWidget(self.brand_logo,0,Qt.AlignmentFlag.AlignTop)
+        brand_text=QVBoxLayout(); brand_text.setSpacing(1)
+        title=QLabel('LocalFrame'); title.setObjectName('title'); title.setAccessibleName('LocalFrame 本地选片'); brand_text.addWidget(title); self.subtitle=QLabel('本地选片 · 源文件保持原位'); self.subtitle.setObjectName('muted'); brand_text.addWidget(self.subtitle); self.signature=QLabel(f'by {APP_AUTHOR}'); self.signature.setObjectName('muted'); self.signature.setAccessibleName('作者签名'); brand_text.addWidget(self.signature); brand.addLayout(brand_text,1); side.addLayout(brand)
         self.path_label=ElidedLabel('尚未选择素材目录'); self.path_label.setObjectName('muted'); self.path_label.setToolTip('当前扫描的本地素材根目录'); side.addWidget(self.path_label)
         self.choose_button=GlowButton('选择文件夹…'); self.choose_button.setObjectName('quiet'); self.choose_button.clicked.connect(self.choose_root); side.addWidget(self.choose_button)
         self.scan_button=GlowButton('重新扫描'); self.scan_button.setObjectName('primary'); self.scan_button.clicked.connect(self.scan); side.addWidget(self.scan_button)
@@ -3275,25 +4189,25 @@ class MainWindow(QMainWindow):
         sidebar_content=QWidget(); self.sidebar_content=sidebar_content; side_content=QVBoxLayout(sidebar_content); side_content.setContentsMargins(0,0,2,0); side_content.setSpacing(6); side_scroll.setWidget(sidebar_content); side=side_content
         self.navtitle=QLabel('浏览与标注'); self.navtitle.setObjectName('section'); side.addWidget(self.navtitle)
         self.nav_buttons=[]; self.nav_group=QButtonGroup(self); self.nav_group.setExclusive(True)
-        nav_items=[('layout','图库',0),('grid','卡片网格',1),('list','列表',2),('people','人物',3)]
+        nav_items=[('layout','图库',0),('grid','卡片网格',1),('people','人物',2)]
         for _icon_name,label,index in nav_items:
             button=QPushButton(label); button.setObjectName('navButton'); button.setCheckable(True); button.setCursor(Qt.CursorShape.PointingHandCursor)
             if index == 0:
                 button.setToolTip('图库；仅有人物筛选时再次点击可取消人物筛选')
                 button.clicked.connect(self.library_nav_clicked)
-            elif index == 3:
+            elif index == 2:
                 button.setToolTip('展开人物分组；底部可进入完整人物管理页')
                 button.clicked.connect(self.show_person_nav)
             else:
                 button.clicked.connect(lambda _=False,i=index:self.mode.setCurrentIndex(i))
             self.nav_group.addButton(button,index); self.nav_buttons.append(button); side.addWidget(button)
-        self.people_nav_button = self.nav_buttons[3]
+        self.people_nav_button = self.nav_buttons[2]
         self.person_popup = PersonNavPopup(self)
         self.person_popup.chosen.connect(self.filter_by_person_name)
         self.person_popup.openAll.connect(self.open_people_workspace)
         self.nav_indicator = SlidingNavIndicator(sidebar_content)
         self.nav_indicator.attach(self.nav_buttons)
-        self.mode=QComboBox(); self.mode.addItems(['大图工作台','卡片网格','列表','人物']); self.mode.currentIndexChanged.connect(self.set_mode); self.mode.setToolTip('切换素材浏览布局'); self.mode.setParent(sidebar); self.mode.hide()
+        self.mode=QComboBox(); self.mode.addItems(['大图工作台','卡片网格','人物']); self.mode.currentIndexChanged.connect(self.set_mode); self.mode.setToolTip('切换素材浏览布局'); self.mode.setParent(sidebar); self.mode.hide()
         self.card_controls = QWidget(); side.addWidget(self.card_controls)
         card_layout = QVBoxLayout(self.card_controls); card_layout.setContentsMargins(0,10,0,0); card_layout.setSpacing(6)
         self.folder_title=QLabel('文件夹范围'); self.folder_title.setObjectName('section'); folder_head=QHBoxLayout(); folder_head.setContentsMargins(0,0,0,0); folder_head.setSpacing(6); folder_head.addWidget(self.folder_title); self.folder_help_button=make_help_button(self,'navigation',self.card_controls); folder_head.addWidget(self.folder_help_button); folder_head.addStretch(); card_layout.addLayout(folder_head)
@@ -3548,7 +4462,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(('LocalFrame · Photo culling' if self.language=='en' else 'LocalFrame · 本地选片'))
         self.cards_view.itemDelegate().marker_color = QColor(accent)
         self.settings_button.ensurePolished()
-        ink = self.settings_button.palette().buttonText().color()
+        # Preview action icons sit on the dark bottom scrim in both themes,
+        # so they always use light ink rather than the current theme text.
+        ink = QColor('#f5f7ff')
         star = line_icon('star', ink, QColor('#f4c453'))
         for button in self.rating_buttons:
             button.setIcon(star)
@@ -3594,7 +4510,7 @@ class MainWindow(QMainWindow):
                 if dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd),attribute,ctypes.byref(dark_value),ctypes.sizeof(dark_value))==0: break
             rgb=QColor(window_color(dark)); caption_color=wintypes.DWORD(rgb.red() | (rgb.green()<<8) | (rgb.blue()<<16))
             dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd),35,ctypes.byref(caption_color),ctypes.sizeof(caption_color))
-            text=QColor('#eeeeee' if dark else '#252525'); caption_text=wintypes.DWORD(text.red() | (text.green()<<8) | (text.blue()<<16))
+            text=QColor('#eeeeee' if dark else '#1f2637'); caption_text=wintypes.DWORD(text.red() | (text.green()<<8) | (text.blue()<<16))
             dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd),36,ctypes.byref(caption_text),ctypes.sizeof(caption_text))
         except Exception:
             pass
@@ -3618,8 +4534,8 @@ class MainWindow(QMainWindow):
         self._retranslate_filter_ui()
         self.film_toggle.setText(('Show filmstrip' if en else '展开胶片带') if self.filmstrip_frame.isHidden() else ('Hide filmstrip' if en else '收起'))
         self.film_title.setText('Filmstrip' if en else '胶片带')
-        old_mode=self.mode.currentIndex(); self.mode.blockSignals(True); self.mode.clear(); self.mode.addItems(['Large preview','Grid','List','People'] if en else ['大图工作台','卡片网格','列表','人物']); self.mode.setCurrentIndex(old_mode); self.mode.blockSignals(False)
-        nav_names = ['Library','Grid','List','People'] if en else ['图库','卡片网格','列表','人物']
+        old_mode=self.mode.currentIndex(); self.mode.blockSignals(True); self.mode.clear(); self.mode.addItems(['Large preview','Grid','People'] if en else ['大图工作台','卡片网格','人物']); self.mode.setCurrentIndex(max(0, min(2, old_mode))); self.mode.blockSignals(False)
+        nav_names = ['Library','Grid','People'] if en else ['图库','卡片网格','人物']
         for i, button in enumerate(getattr(self, 'nav_buttons', [])):
             if i < len(nav_names): button.setText(nav_names[i])
         self.fit_button.setText(('Fill' if self.fit_button.isChecked() else 'Fit') if en else ('填充' if self.fit_button.isChecked() else '适应'))
@@ -3697,8 +4613,100 @@ class MainWindow(QMainWindow):
         animation.finished.connect(lambda: panel.setGraphicsEffect(None))
         animation.start()
 
+    def _onboarding_auto_allowed(self):
+        if os.environ.get('LOCALFRAME_UI_TEST') or os.environ.get('LOCALFRAME_SMOKE_TEST'):
+            return False
+        if os.environ.get('QT_QPA_PLATFORM', '').lower() == 'offscreen':
+            return False
+        app = QApplication.instance()
+        if app is not None and 'UITest' in (app.applicationName() or ''):
+            return False
+        return True
+
+    def _maybe_show_startup_onboarding(self):
+        if getattr(self, 'closing', False) or getattr(self, '_onboarding_overlay', None) is not None:
+            return
+        if not self.prefs.value('onboardingSeen', False, type=bool):
+            self.show_onboarding()
+
+    def _onboarding_target_rect(self, step):
+        central = getattr(self, 'central', None)
+        if central is None:
+            return QRect()
+        def union_rect(widgets, pad=8):
+            rects = []
+            for widget in widgets:
+                if widget is None or not widget.isVisible() or widget.width() <= 0 or widget.height() <= 0:
+                    continue
+                try:
+                    point = widget.mapTo(central, QPoint(0, 0))
+                except Exception:
+                    continue
+                rects.append(QRect(point, widget.size()))
+            if not rects:
+                return QRect()
+            result = QRect(rects[0])
+            for item in rects[1:]:
+                result = result.united(item)
+            return result.adjusted(-pad, -pad, pad, pad).intersected(central.rect())
+        if step == 0:
+            return union_rect([getattr(self, 'choose_button', None), getattr(self, 'scan_button', None)], 10)
+        if step == 1:
+            widgets = list(getattr(self, 'rating_buttons', ())) + [getattr(self, 'keep_button', None), getattr(self, 'reject_button', None)]
+            return union_rect(widgets, 10)
+        if step == 2:
+            return union_rect([getattr(self, 'filter_button', None)], 10)
+        if step == 3:
+            return union_rect([getattr(self, 'files', None)], 10)
+        if step == 4:
+            return union_rect([getattr(self, 'face_button', None)], 10)
+        if step == 5:
+            preview = getattr(self, 'preview', None)
+            if preview is not None and preview.isVisible() and preview.width() > 0 and preview.height() > 0:
+                try:
+                    point = preview.mapTo(central, QPoint(0, 0))
+                except Exception:
+                    point = QPoint()
+                full = QRect(point, preview.size())
+                width = max(180, int(full.width() * 0.36))
+                height = max(130, int(full.height() * 0.42))
+                rect = QRect(full.center().x() - width // 2, full.center().y() - height // 2, width, height)
+                return rect.intersected(central.rect()).adjusted(-10, -10, 10, 10).intersected(central.rect())
+            return union_rect([getattr(self, 'face_button', None)], 10)
+        if step == 6:
+            return union_rect([getattr(self, 'people_nav_button', None)], 8)
+        return union_rect([getattr(self, 'settings_button', None)], 8)
+
+    def show_onboarding(self, force=False):
+        if getattr(self, 'closing', False):
+            return None
+        existing = getattr(self, '_onboarding_overlay', None)
+        if existing is not None:
+            existing.raise_(); existing.setFocus(); return existing
+        if not force and self.prefs.value('onboardingSeen', False, type=bool):
+            return None
+        if hasattr(self, 'mode') and self.mode.currentIndex() != 0:
+            self.mode.setCurrentIndex(0)
+            QApplication.processEvents()
+        overlay = OnboardingOverlay(self)
+        self._onboarding_overlay = overlay
+        overlay.setGeometry(self.central.rect())
+        overlay.raise_()
+        overlay.show()
+        overlay.setFocus(Qt.FocusReason.OtherFocusReason)
+        return overlay
+
+    def replay_onboarding(self):
+        seen = self.prefs.value('onboardingSeen', False, type=bool)
+        self.prefs.setValue('onboardingSeen', False)
+        overlay = self.show_onboarding(force=True)
+        if overlay is None and seen:
+            self.prefs.setValue('onboardingSeen', True)
+        self.prefs.sync()
+        return overlay
+
     def _set_view_mode(self,index):
-        target_index = int(index == 3)
+        target_index = int(index == 2)
         previous_index = getattr(self, "_view_index", None)
         self._view_index = target_index
         self.workspace_stack.setCurrentIndex(target_index)
@@ -3706,7 +4714,7 @@ class MainWindow(QMainWindow):
             button.setChecked(nav_index == index)
         if previous_index is not None and previous_index != target_index:
             fade_in(self.workspace_stack.currentWidget())
-        if index == 3: return
+        if index == 2: return
         if index==0:
             self.film_splitter.show(); self.preview_panel.show(); self.film_area.show(); self.filmstrip_frame.setVisible(not self.film_toggle.isChecked()); self.film_title.show(); self.film_toggle.show()
             self.film_layout.insertWidget(1, self.cards_view)
@@ -3719,11 +4727,12 @@ class MainWindow(QMainWindow):
             self.preview_panel.hide(); self.film_area.hide(); self.filmstrip_frame.hide(); self.film_title.hide(); self.film_toggle.hide(); self.film_splitter.hide()
             self.work_layout.addWidget(self.cards_view,1)
             self.cards_view.setUniformItemSizes(True)
+            self.cards_view.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+            self.cards_view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             self.cards_view.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-            if index==1:
-                self.cards_view.setViewMode(QListWidget.ViewMode.IconMode); self.cards_view.setFlow(QListWidget.Flow.LeftToRight); self.cards_view.setWrapping(True); self.cards_view.setGridSize(QSize(224,190)); self.cards_view.setIconSize(QSize(196,126)); self.cards_view.setSpacing(8)
-            else:
-                self.cards_view.setViewMode(QListWidget.ViewMode.ListMode); self.cards_view.setFlow(QListWidget.Flow.TopToBottom); self.cards_view.setWrapping(False); self.cards_view.setGridSize(QSize()); self.cards_view.setIconSize(QSize(0,0))
+            self.cards_view.setViewMode(QListWidget.ViewMode.IconMode); self.cards_view.setFlow(QListWidget.Flow.LeftToRight); self.cards_view.setWrapping(True); self.cards_view.setGridSize(QSize(224,190)); self.cards_view.setIconSize(QSize(196,126)); self.cards_view.setSpacing(8)
+            self.cards_view.doItemsLayout()
+            self.cards_view.viewport().update()
 
     def set_mode(self,index):
         self._set_view_mode(index)
@@ -3754,7 +4763,7 @@ class MainWindow(QMainWindow):
     def run_shortcut(self,fn):
         from PySide6.QtWidgets import QLineEdit, QComboBox
         focus=QApplication.focusWidget()
-        if self.mode.currentIndex() == 3: return
+        if self.mode.currentIndex() == 2: return
         if isinstance(focus,(QLineEdit,QComboBox)): return
         fn()
     def keyPressEvent(self,event):
@@ -4546,9 +5555,9 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage('请先选择并扫描素材文件夹。', 4000)
             return
         current_nav = self.mode.currentIndex()
-        if current_nav < 0 or current_nav == 3:
+        if current_nav < 0 or current_nav == 2:
             current_nav = getattr(self, "_view_index", 0)
-        if current_nav != 3 and 0 <= current_nav < len(self.nav_buttons):
+        if current_nav != 2 and 0 <= current_nav < len(self.nav_buttons):
             self.nav_buttons[current_nav].setChecked(True)
         self.person_popup.set_groups(self.face_group_records)
         self.person_popup.show_beside(self.people_nav_button)
@@ -4563,7 +5572,7 @@ class MainWindow(QMainWindow):
         if not self.root:
             self.statusBar().showMessage('请先选择并扫描素材文件夹。', 4000)
             return
-        self.mode.setCurrentIndex(3)
+        self.mode.setCurrentIndex(2)
         if hasattr(self, "people") and self.people.worker is None and not self.people.group_records:
             try:
                 from face_groups import FaceLibrary
@@ -4850,7 +5859,7 @@ class MainWindow(QMainWindow):
     def filter_by_person_name(self, name):
         if not name:
             return
-        if self.mode.currentIndex() == 3:
+        if self.mode.currentIndex() == 2:
             self.mode.setCurrentIndex(0)
         self.active_person_filter = str(name)
         self.search.setText(str(name))
@@ -5014,7 +6023,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f'已检测到{matched}个相似人脸，已自动命名', 6000
         )
-        if self.mode.currentIndex() == 3 and hasattr(self, "people") and self.people.worker is None:
+        if self.mode.currentIndex() == 2 and hasattr(self, "people") and self.people.worker is None:
             self.people.start("reload")
 
     def _apply_face_delete_payload(self, payload):
@@ -5054,7 +6063,7 @@ class MainWindow(QMainWindow):
             self.person.setText("、".join(names))
         self.pending_face_name = None
         self.statusBar().showMessage('已删除人脸框；原图、评分和边车文件未改动。', 4500)
-        if self.mode.currentIndex() == 3 and hasattr(self, "people") and self.people.worker is None:
+        if self.mode.currentIndex() == 2 and hasattr(self, "people") and self.people.worker is None:
             self.people.start("reload")
 
     def _enable_manual_face_fallback(self):
@@ -5505,6 +6514,10 @@ class MainWindow(QMainWindow):
         return super().eventFilter(obj, event)
     def closeEvent(self,e):
         if getattr(self, "draining_close", False): e.ignore(); return
+        overlay = getattr(self, "_onboarding_overlay", None)
+        if overlay is not None:
+            try: overlay.finish(True)
+            except Exception: pass
         self.draining_close = True
         self.closing = True
         for w in self.workers:
