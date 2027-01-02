@@ -12,7 +12,7 @@ from archive_core import Catalog, MediaCard, MarkState, decode_image, scan_media
 from face_groups import normalize_person_name, orient_face_box
 try:
     from PySide6.QtCore import Qt, QEvent, QThread, Signal, QSize, QTimer, QDateTime, QPropertyAnimation, QEasingCurve, QRectF, QPoint, QPointF, QUrl
-    from PySide6.QtGui import QPixmap, QIcon, QKeySequence, QAction, QShortcut, QColor, QPainter, QLinearGradient, QRadialGradient, QPen, QPainterPath, QBrush, QPalette, QDesktopServices, QStandardItemModel, QStandardItem
+    from PySide6.QtGui import QPixmap, QIcon, QKeySequence, QAction, QShortcut, QColor, QPainter, QLinearGradient, QRadialGradient, QPen, QPainterPath, QBrush, QPalette, QDesktopServices, QStandardItemModel, QStandardItem, QCursor
     from PySide6.QtWidgets import QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QBoxLayout, QGridLayout, QPushButton, QLabel, QListWidget, QListWidgetItem, QFileDialog, QComboBox, QCompleter, QLineEdit, QCheckBox, QMessageBox, QSplitter, QDialog, QInputDialog, QStackedWidget, QProgressBar, QStatusBar, QFrame, QButtonGroup, QSlider, QFormLayout, QDialogButtonBox, QSizePolicy, QGraphicsOpacityEffect, QGraphicsDropShadowEffect, QScrollArea
     from PySide6.QtCore import QSettings
     from line_icons import LineLabel, line_icon
@@ -32,6 +32,9 @@ except ImportError as exc:
     raise SystemExit('缺少 PySide6。请安装 requirements.txt 后重试。') from exc
 
 UI_TOKENS = {"size_icon": 16, "size_control": 38, "space_1": 4, "space_2": 8, "space_3": 12, "space_4": 14, "space_5": 18, "space_6": 24, "radius_small": 10, "radius_medium": 14, "radius_large": 22, "sidebar_pad": 16, "section_gap": 14}
+FILTER_PANEL_WIDTH = 272
+FILTER_FLYOUT_WIDTH = 172
+FILTER_FLYOUT_GAP = 12
 APP_VERSION = "1.0.5"
 APP_AUTHOR = "TragicMars"
 APP_LICENSE = "GPL-3.0"
@@ -514,7 +517,24 @@ def build_style(dark=False, accent="#586fe8", glass=55):
     QLabel#textSettingLabel {{ color: {muted}; background: transparent; }}
     QFrame#filterPopover {{ background: rgba(28,32,44,248); border: 1px solid {border}; border-radius: {r12}px; }}
     QFrame#filterPopover QLabel#section {{ color: {muted}; }}
-    QFrame#filterPopover QLineEdit, QFrame#filterPopover QComboBox {{ background: rgba(255,255,255,9); border: 1px solid {border}; border-radius: {r8}px; padding: 7px 10px; }}
+    QFrame#filterPopover QLabel#filterFlyoutHint {{ color: {muted}; font-size: 11px; }}
+    QFrame#filterPopover QLineEdit {{ background: rgba(255,255,255,9); border: 1px solid {border}; border-radius: {r8}px; padding: 7px 10px; }}
+    QFrame#filterPopover QPushButton#filterStar {{ background: transparent; border: 0; border-radius: 8px; padding: 0; min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px; font-size: 18px; color: {muted}; }}
+    QFrame#filterPopover QPushButton#filterStar:hover {{ background: {hover}; color: #f4c453; }}
+    QFrame#filterPopover QPushButton#filterStar[active="true"] {{ color: #f4c453; background: rgba(244,196,83,22); }}
+    QFrame#filterPopover QPushButton#filterStar[active="exclude"] {{ color: #ff9388; background: rgba(255,107,107,24); }}
+    QFrame#filterPopover QPushButton#filterOptionButton {{ background: rgba(255,255,255,8); border: 1px solid {border}; border-radius: 8px; padding: 4px 10px; min-height: 18px; font-size: 12px; }}
+    QFrame#filterPopover QPushButton#filterOptionButton:hover {{ background: {hover}; }}
+    QFrame#filterPopover QPushButton#filterOptionButton[mode="include"]:checked {{ color: {a}; background: {selected}; border-color: {a}; font-weight: 600; }}
+    QFrame#filterPopover QPushButton#filterOptionButton[mode="exclude"]:checked {{ color: #ffb1a6; background: rgba(255,107,107,34); border-color: rgba(255,127,116,160); font-weight: 600; }}
+    QFrame#filterPopover QPushButton#filterFlyoutAction {{ background: rgba(255,255,255,8); border: 1px solid {border}; border-radius: 8px; padding: 7px 10px; min-height: 18px; }}
+    QFrame#filterPopover QPushButton#filterFlyoutAction:hover {{ background: {hover}; }}
+    QFrame#filterPopover QPushButton#filterFlyoutAction[action="include"]:checked {{ color: {a}; background: {selected}; border-color: {a}; font-weight: 600; }}
+    QFrame#filterPopover QPushButton#filterFlyoutAction[action="exclude"]:checked {{ color: #ffb1a6; background: rgba(255,107,107,34); border-color: rgba(255,127,116,160); font-weight: 600; }}
+    QFrame#filterPopover QPushButton#filterResetButton {{ background: transparent; border: 1px solid {border}; border-radius: 8px; padding: 5px 10px; min-height: 18px; color: {muted}; }}
+    QFrame#filterPopover QPushButton#filterResetButton:hover {{ color: {text}; background: {hover}; }}
+    QFrame#filterPopover QPushButton#filterResetButton:disabled {{ color: {muted}; background: transparent; border-color: {border}; }}
+    QFrame#filterDivider {{ background: {border}; border: 0; }}
     QListWidget#personMenuList {{ background: transparent; border: 0; outline: 0; padding: 0; }}
     QListWidget#personMenuList::item {{ color: {text}; background: transparent; border: 0; border-radius: {r8}px; padding: 8px 9px; margin: 1px 0; }}
     QListWidget#personMenuList::item:hover {{ background: {hover}; color: {a}; }}
@@ -757,8 +777,9 @@ TUTORIALS = {
             "<p>点击旗标旁的筛选按钮打开筛选面板。</p>"
             "<ul>"
             "<li>在输入框搜索文件名、扩展名或人物姓名，结果会即时更新。</li>"
-            "<li>下拉菜单可按“已选星级 / 保留 / 废弃 / 未标记”筛选。</li>"
-            "<li>有筛选条件时按钮会高亮；清空输入并把下拉设回“全部”即可恢复完整列表。</li>"
+            "<li>星级筛选按“≥ N 星”生效：把鼠标停靠在星级上，右侧会展开菜单，可选择或排除“≥ N 星”。</li>"
+            "<li>“保留 / 废弃 / 未标记”每项都提供“选择”和“排除”；多个条件会同时生效。</li>"
+            "<li>有筛选条件时按钮会高亮；点击“重置筛选”即可恢复完整列表。</li>"
             "<li>从人物组进入图库时，如果只有人物筛选，再点一次“图库”可取消；有其他筛选条件时会保留人物筛选。</li>"
             "<li>筛选只影响显示，不会删除或修改原片。</li>"
             "</ul>",
@@ -768,8 +789,9 @@ TUTORIALS = {
             "<p>Click the filter button beside the flags to open this panel.</p>"
             "<ul>"
             "<li>Search by filename, extension or person name; results update as you type.</li>"
-            "<li>Use the dropdown to filter by rated / keep / reject / unmarked.</li>"
-            "<li>The button highlights while a filter is active. Clear the search and set the dropdown back to All to restore the full list.</li>"
+            "<li>Rating filter uses ≥ N stars: hover over the stars to open a menu on the right, then include or exclude ≥ N stars.</li>"
+            "<li>Keep / Reject / Unmarked each offer Include and Exclude; multiple conditions combine.</li>"
+            "<li>The button highlights while a filter is active. Click Reset filters to restore the full list.</li>"
             "<li>When arriving from a people group, clicking Library again clears a person-only filter; other active filters stay.</li>"
             "<li>Filtering only changes what is shown and never deletes or edits originals.</li>"
             "</ul>",
@@ -3204,6 +3226,11 @@ class MainWindow(QMainWindow):
         self.population = None; self.filter_cursor = None; self.visible_rows = []
         self.face_names_by_path = {}; self.face_group_records = []
         self.active_person_filter = None
+        self.filter_rating = 0
+        self.filter_rating_mode = ''
+        self.filter_option_modes = {'keep': None, 'reject': None, 'unmarked': None}
+        self.filter_star_threshold = 0
+        self.filter_spec = ('', (0, '', ()), '')
         self.face_generation = 0; self.current_face_request = None; self.current_face_path = None; self.pending_face_name = None
         self.current_face_meta = None
         self.restore_selection = (None, None)
@@ -3272,7 +3299,6 @@ class MainWindow(QMainWindow):
         self.folder_title=QLabel('文件夹范围'); self.folder_title.setObjectName('section'); folder_head=QHBoxLayout(); folder_head.setContentsMargins(0,0,0,0); folder_head.setSpacing(6); folder_head.addWidget(self.folder_title); self.folder_help_button=make_help_button(self,'navigation',self.card_controls); folder_head.addWidget(self.folder_help_button); folder_head.addStretch(); card_layout.addLayout(folder_head)
         self.folder_scope = FolderTreeSelector(settings=self.prefs); self.folder_scope.setObjectName('scopeTree'); self.folder_scope.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); self.folder_scope.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded); self.folder_scope.addItem("全部文件夹", ""); self.folder_scope.currentIndexChanged.connect(self._scope_changed); self.folder_scope.statusMessage.connect(lambda text:self.statusBar().showMessage(text,5000)); self.folder_scope.scanRequested.connect(self._activate_retained_root); self.folder_scope.setToolTip('按文件夹层级筛选；右键可新建文件夹、固定、复制路径或移除记录。'); card_layout.addWidget(self.folder_scope)
         self.search=QLineEdit(); self.search.setPlaceholderText('筛选文件名、扩展名、人物…'); self.search.textChanged.connect(self._search_changed)
-        self.filter_box=QComboBox(); self.filter_box.addItems(['全部','已选星级','保留','废弃','未标记']); self.filter_box.currentIndexChanged.connect(lambda i:(self.filter(), self._update_filter_button()))
         thumb_row=QFrame(); thumb_row.setObjectName('textSettingRow'); thumb_layout=QHBoxLayout(thumb_row); thumb_layout.setContentsMargins(10,4,10,4); thumb_layout.setSpacing(8)
         thumb_label=QLabel('缩略图尺寸'); thumb_label.setObjectName('textSettingLabel'); thumb_layout.addWidget(thumb_label); thumb_layout.addStretch()
         self.thumbsize=QComboBox(); self.thumbsize.addItems(['72 px','104 px','128 px','160 px']); self.thumbsize.setCurrentIndex({72:0,104:1,128:2,160:3}.get(int(self.prefs.value('thumbnail',104)),1)); self.thumbsize.currentIndexChanged.connect(lambda i:self.set_thumbnail_size((72,104,128,160)[i]) if i>=0 else None); self.thumbsize.setToolTip('调整胶片缩略图尺寸'); thumb_layout.addWidget(self.thumbsize); card_layout.addWidget(thumb_row)
@@ -3314,13 +3340,52 @@ class MainWindow(QMainWindow):
         self.heading=ElidedLabel('选择一组素材'); self.heading.setObjectName('overlayFileName'); self.heading.setMinimumWidth(120); strip.addWidget(self.heading,1)
         self.format_label=QLabel('文件类型'); self.format_label.setObjectName('muted'); self.format_label.hide(); strip.addWidget(self.format_label)
         self.files=FormatButtons(); self.files.currentIndexChanged.connect(self._on_file); self.files.fileActivated.connect(self.open_format_file_external); self.files.setToolTip('单击切换格式；双击用系统关联程序打开当前文件'); strip.addWidget(self.files,0)
-        self.filter_popover=QFrame(self, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint); self.filter_popover.setObjectName('filterPopover'); self.filter_popover.setFixedWidth(272); self.filter_popover.hide()
-        filter_panel=QVBoxLayout(self.filter_popover); filter_panel.setContentsMargins(12,12,12,12); filter_panel.setSpacing(8)
+        self.filter_popover=QFrame(self, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint); self.filter_popover.setObjectName('filterPopover'); self.filter_popover.setFixedWidth(FILTER_PANEL_WIDTH); self.filter_popover.hide(); self.filter_popover.installEventFilter(self)
+        filter_root=QHBoxLayout(self.filter_popover); filter_root.setContentsMargins(12,12,12,12); filter_root.setSpacing(FILTER_FLYOUT_GAP)
+        filter_panel=QVBoxLayout(); filter_panel.setContentsMargins(0,0,0,0); filter_panel.setSpacing(8); filter_root.addLayout(filter_panel,0)
         filter_head=QHBoxLayout(); filter_head.setContentsMargins(0,0,0,0); filter_head.setSpacing(6)
         filter_title=QLabel('筛选素材'); filter_title.setObjectName('section'); filter_head.addWidget(filter_title)
         self.filter_help_button=make_help_button(self,'filter',self.filter_popover); filter_head.addWidget(self.filter_help_button); filter_head.addStretch()
         filter_panel.addLayout(filter_head)
-        filter_panel.addWidget(self.search); filter_panel.addWidget(self.filter_box)
+        filter_panel.addWidget(self.search)
+
+        rating_head=QHBoxLayout(); rating_head.setContentsMargins(0,2,0,0); rating_head.setSpacing(6)
+        self.filter_rating_title=QLabel('星级（≥ N 星）'); self.filter_rating_title.setObjectName('section'); rating_head.addWidget(self.filter_rating_title)
+        rating_head.addStretch()
+        self.filter_rating_summary=QLabel('全部'); self.filter_rating_summary.setObjectName('muted'); rating_head.addWidget(self.filter_rating_summary)
+        filter_panel.addLayout(rating_head)
+        rating_row=QHBoxLayout(); rating_row.setContentsMargins(0,0,0,0); rating_row.setSpacing(4)
+        self.filter_rating_buttons=[]
+        for n in range(1,6):
+            star=QPushButton('☆'); star.setObjectName('filterStar'); star.setCursor(Qt.CursorShape.PointingHandCursor); star.setFixedSize(30,30); star.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            star.setToolTip(f'悬停并选择 ≥ {n} 星筛选'); star.installEventFilter(self)
+            star.clicked.connect(lambda _=False, value=n: self._show_filter_star_menu(value))
+            self.filter_rating_buttons.append(star); rating_row.addWidget(star)
+        rating_row.addStretch(); filter_panel.addLayout(rating_row)
+
+        self.filter_options_title=QLabel('标记筛选'); self.filter_options_title.setObjectName('section'); filter_panel.addWidget(self.filter_options_title)
+        self.filter_option_labels={}; self.filter_option_buttons={}
+        for key, label in (('keep','保留'),('reject','废弃'),('unmarked','未标记')):
+            option_row=QHBoxLayout(); option_row.setContentsMargins(0,0,0,0); option_row.setSpacing(6)
+            option_label=QLabel(label); option_label.setMinimumWidth(48); self.filter_option_labels[key]=option_label; option_row.addWidget(option_label)
+            for mode, text in (('include','选择'),('exclude','排除')):
+                button=QPushButton(text); button.setObjectName('filterOptionButton'); button.setProperty('mode',mode); button.setCheckable(True); button.setCursor(Qt.CursorShape.PointingHandCursor); button.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Fixed)
+                button.clicked.connect(lambda _=False, k=key, m=mode: self._option_filter_clicked(k,m))
+                self.filter_option_buttons[(key,mode)]=button; option_row.addWidget(button,1)
+            filter_panel.addLayout(option_row)
+        self.filter_reset_button=QPushButton('重置筛选'); self.filter_reset_button.setObjectName('filterResetButton'); self.filter_reset_button.setCursor(Qt.CursorShape.PointingHandCursor); self.filter_reset_button.clicked.connect(self.reset_filters)
+        filter_panel.addWidget(self.filter_reset_button)
+
+        self.filter_divider=QFrame(); self.filter_divider.setObjectName('filterDivider'); self.filter_divider.setFixedWidth(1); self.filter_divider.hide(); filter_root.addWidget(self.filter_divider,0)
+        self.filter_star_flyout=QFrame(); self.filter_star_flyout.setObjectName('filterStarFlyout'); self.filter_star_flyout.setFixedWidth(FILTER_FLYOUT_WIDTH); self.filter_star_flyout.hide(); filter_root.addWidget(self.filter_star_flyout,0)
+        flyout_layout=QVBoxLayout(self.filter_star_flyout); flyout_layout.setContentsMargins(0,0,0,0); flyout_layout.setSpacing(8)
+        self.filter_flyout_title=QLabel('星级筛选'); self.filter_flyout_title.setObjectName('section'); flyout_layout.addWidget(self.filter_flyout_title)
+        self.filter_star_include_button=QPushButton('选择：≥ 1 星'); self.filter_star_include_button.setObjectName('filterFlyoutAction'); self.filter_star_include_button.setProperty('action','include'); self.filter_star_include_button.setCheckable(True); self.filter_star_include_button.setCursor(Qt.CursorShape.PointingHandCursor); self.filter_star_include_button.clicked.connect(lambda: self._apply_filter_star_menu('include')); flyout_layout.addWidget(self.filter_star_include_button)
+        self.filter_star_exclude_button=QPushButton('排除：≥ 1 星'); self.filter_star_exclude_button.setObjectName('filterFlyoutAction'); self.filter_star_exclude_button.setProperty('action','exclude'); self.filter_star_exclude_button.setCheckable(True); self.filter_star_exclude_button.setCursor(Qt.CursorShape.PointingHandCursor); self.filter_star_exclude_button.clicked.connect(lambda: self._apply_filter_star_menu('exclude')); flyout_layout.addWidget(self.filter_star_exclude_button)
+        self.filter_flyout_hint=QLabel(); self.filter_flyout_hint.setObjectName('filterFlyoutHint'); self.filter_flyout_hint.setWordWrap(True); flyout_layout.addWidget(self.filter_flyout_hint)
+        self.filter_star_clear_button=QPushButton('清除星级筛选'); self.filter_star_clear_button.setObjectName('filterResetButton'); self.filter_star_clear_button.setCursor(Qt.CursorShape.PointingHandCursor); self.filter_star_clear_button.clicked.connect(self._clear_filter_star_menu); flyout_layout.addWidget(self.filter_star_clear_button); flyout_layout.addStretch(1)
+        self.filter_star_hide_timer=QTimer(self, singleShot=True, interval=160); self.filter_star_hide_timer.timeout.connect(self._collapse_filter_star_menu_if_outside)
+        self._retranslate_filter_ui()
         preview_grid.addWidget(preview_overlay,0,0,alignment=Qt.AlignmentFlag.AlignBottom); work.addWidget(preview_panel,1)
         self.film_area=QWidget(); self.film_area_layout=QVBoxLayout(self.film_area); self.film_area_layout.setContentsMargins(0,0,0,0); self.film_area_layout.setSpacing(UI_TOKENS['space_1'])
         film_head=QHBoxLayout(); self.film_title=QLabel('胶片带'); self.film_title.setObjectName('section'); film_head.addWidget(self.film_title); film_head.addStretch(); self.film_toggle=GlowButton('收起'); self.film_toggle.setObjectName('quiet'); self.film_toggle.setCheckable(True); self.film_toggle.clicked.connect(self.toggle_filmstrip); film_head.addWidget(self.film_toggle); self.film_area_layout.addLayout(film_head); self.film_head_layout=film_head
@@ -3550,7 +3615,7 @@ class MainWindow(QMainWindow):
         self.search.setPlaceholderText('Filter name, extension, person…' if en else '筛选文件名、扩展名、人物…')
         if self.folder_scope.item(0) is not None: self.folder_scope.addItem("All folders" if en else "全部文件夹", "")
         self.folder_scope.setAccessibleName("Folder scope" if en else "文件夹范围")
-        old_filter=self.filter_box.currentIndex(); self.filter_box.blockSignals(True); self.filter_box.clear(); self.filter_box.addItems(['All','Rated','Keep','Reject','Unmarked'] if en else ['全部','已选星级','保留','废弃','未标记']); self.filter_box.setCurrentIndex(old_filter); self.filter_box.blockSignals(False)
+        self._retranslate_filter_ui()
         self.film_toggle.setText(('Show filmstrip' if en else '展开胶片带') if self.filmstrip_frame.isHidden() else ('Hide filmstrip' if en else '收起'))
         self.film_title.setText('Filmstrip' if en else '胶片带')
         old_mode=self.mode.currentIndex(); self.mode.blockSignals(True); self.mode.clear(); self.mode.addItems(['Large preview','Grid','List','People'] if en else ['大图工作台','卡片网格','列表','人物']); self.mode.setCurrentIndex(old_mode); self.mode.blockSignals(False)
@@ -3569,7 +3634,7 @@ class MainWindow(QMainWindow):
         self.keep_button.setAccessibleName('Keep' if en else '保留')
         self.reject_button.setAccessibleName('Reject' if en else '废弃')
         for control, english, chinese in ((self.mode, 'View mode', '浏览布局'), (self.search, 'Search photos', '搜索素材'),
-                                         (self.filter_box, 'Mark filter', '标记筛选'), (self.thumbsize, 'Thumbnail size', '缩略图大小')):
+                                         (self.thumbsize, 'Thumbnail size', '缩略图大小')):
             control.setAccessibleName(english if en else chinese)
         self.navtitle.setText('Browse' if en else '浏览与标注')
         self.keep_button.setToolTip('Keep; click again to clear' if en else '保留；再点一次取消')
@@ -3928,33 +3993,240 @@ class MainWindow(QMainWindow):
         row_height = max(34, self.folder_scope.fontMetrics().height() + 16)
         self.folder_scope.setFixedHeight(int(row_height * 5 + 4))
 
+    def _place_filter_popover(self):
+        if not hasattr(self, 'filter_popover') or not hasattr(self, 'filter_button'):
+            return
+        top_left = self.filter_button.mapToGlobal(QPoint(0, 0))
+        width = self.filter_popover.width()
+        x = top_left.x() + self.filter_button.width() - FILTER_PANEL_WIDTH
+        y = top_left.y() - self.filter_popover.height() - 10
+        screen = self.screen().availableGeometry() if self.screen() else None
+        if screen is not None:
+            x = max(screen.left() + 8, min(x, screen.right() - width - 8))
+            y = max(screen.top() + 8, min(y, screen.bottom() - self.filter_popover.height() - 8))
+        self.filter_popover.move(x, y)
+
     def _toggle_filter_popover(self):
         if self.filter_popover.isVisible():
             self.filter_popover.hide()
+            self._hide_filter_star_menu(adjust=False)
             return
+        self._hide_filter_star_menu(adjust=False)
+        self.filter_popover.setFixedWidth(FILTER_PANEL_WIDTH)
         self.filter_popover.adjustSize()
-        top_left = self.filter_button.mapToGlobal(QPoint(0, 0))
-        screen = self.screen().availableGeometry() if self.screen() else None
-        x = top_left.x() + self.filter_button.width() - self.filter_popover.width()
-        y = top_left.y() - self.filter_popover.height() - 10
-        if screen is not None:
-            x = max(screen.left() + 8, min(x, screen.right() - self.filter_popover.width() - 8))
-            y = max(screen.top() + 8, min(y, screen.bottom() - self.filter_popover.height() - 8))
-        self.filter_popover.move(x, y)
+        self._place_filter_popover()
         self.filter_popover.show()
         self.search.setFocus()
         self.search.selectAll()
 
+    def _retranslate_filter_ui(self):
+        if not hasattr(self, 'filter_rating_title'):
+            return
+        en = getattr(self, 'language', 'zh') == 'en'
+        self.filter_rating_title.setText('Stars (≥ N)' if en else '星级（≥ N 星）')
+        self.filter_options_title.setText('Marks' if en else '标记筛选')
+        option_names = {'keep': 'Keep', 'reject': 'Reject', 'unmarked': 'Unmarked'} if en else {'keep': '保留', 'reject': '废弃', 'unmarked': '未标记'}
+        mode_names = {'include': 'Include', 'exclude': 'Exclude'} if en else {'include': '选择', 'exclude': '排除'}
+        for key, label in option_names.items():
+            self.filter_option_labels[key].setText(label)
+            for mode, text in mode_names.items():
+                button = self.filter_option_buttons[(key, mode)]
+                button.setText(text)
+                button.setAccessibleName(f'{label} · {text}')
+        self.filter_reset_button.setText('Reset filters' if en else '重置筛选')
+        self.filter_flyout_title.setText('Rating filter' if en else '星级筛选')
+        self.filter_star_clear_button.setText('Clear rating filter' if en else '清除星级筛选')
+        for n, button in enumerate(self.filter_rating_buttons, 1):
+            tip = (f'Hover and filter ≥ {n} stars' if en else f'悬停并选择 ≥ {n} 星筛选')
+            button.setToolTip(tip)
+            button.setAccessibleName(f'Filter ≥ {n} stars' if en else f'筛选 ≥ {n} 星')
+        self.search.setAccessibleName('Search photos' if en else '搜索素材')
+        self._sync_filter_controls()
+
+    def _sync_filter_controls(self):
+        if not hasattr(self, 'filter_rating_summary'):
+            return
+        en = getattr(self, 'language', 'zh') == 'en'
+        rating = int(self.filter_rating or 0)
+        mode = self.filter_rating_mode
+        if not rating:
+            summary = 'All' if en else '全部'
+        elif en:
+            summary = f"{'Include' if mode == 'include' else 'Exclude'}: ≥ {rating} stars"
+        else:
+            summary = f"{'选择' if mode == 'include' else '排除'}：≥ {rating} 星"
+        self.filter_rating_summary.setText(summary)
+        for n, button in enumerate(self.filter_rating_buttons, 1):
+            lit = bool(rating and n <= rating)
+            button.setText('★' if lit else '☆')
+            state = 'false'
+            if lit:
+                state = 'exclude' if mode == 'exclude' else 'true'
+            if button.property('active') != state:
+                button.setProperty('active', state)
+                button.style().unpolish(button)
+                button.style().polish(button)
+        for (key, option_mode), button in self.filter_option_buttons.items():
+            button.setChecked(self.filter_option_modes.get(key) == option_mode)
+        self.filter_reset_button.setEnabled(bool(self._has_mark_filter() or self.search.text().strip()))
+        if hasattr(self, 'filter_star_flyout'):
+            threshold = int(self.filter_star_threshold or 0)
+            if threshold:
+                if en:
+                    include_text = f'Include: ≥ {threshold} stars'
+                    exclude_text = f'Exclude: ≥ {threshold} stars'
+                    hint = f'Include: show only ≥ {threshold} stars\nExclude: hide ≥ {threshold} stars (unrated and lower stay)'
+                else:
+                    include_text = f'选择：≥ {threshold} 星'
+                    exclude_text = f'排除：≥ {threshold} 星'
+                    hint = f'选择：只显示 ≥ {threshold} 星\n排除：隐藏 ≥ {threshold} 星（未评星和更低星级保留）'
+                self.filter_star_include_button.setText(include_text)
+                self.filter_star_exclude_button.setText(exclude_text)
+                self.filter_star_include_button.setAccessibleName(include_text)
+                self.filter_star_exclude_button.setAccessibleName(exclude_text)
+                self.filter_flyout_hint.setText(hint)
+                self.filter_star_include_button.setChecked(bool(rating == threshold and mode == 'include'))
+                self.filter_star_exclude_button.setChecked(bool(rating == threshold and mode == 'exclude'))
+                self.filter_star_clear_button.setEnabled(bool(rating))
+
+    def _show_filter_star_menu(self, threshold):
+        if not hasattr(self, 'filter_star_flyout'):
+            return
+        value = max(1, min(5, int(threshold)))
+        self.filter_star_hide_timer.stop()
+        self.filter_star_threshold = value
+        self._sync_filter_controls()
+        if not self.filter_star_flyout.isVisible():
+            self.filter_divider.show()
+            self.filter_star_flyout.show()
+            self.filter_popover.setFixedWidth(FILTER_PANEL_WIDTH + FILTER_FLYOUT_GAP * 2 + 1 + FILTER_FLYOUT_WIDTH)
+        self.filter_popover.adjustSize()
+        if self.filter_popover.isVisible():
+            self._place_filter_popover()
+
+    def _hide_filter_star_menu(self, adjust=True):
+        if not hasattr(self, 'filter_star_flyout'):
+            return
+        timer = getattr(self, 'filter_star_hide_timer', None)
+        if timer is not None:
+            timer.stop()
+        self.filter_star_flyout.hide()
+        self.filter_divider.hide()
+        self.filter_star_threshold = 0
+        if hasattr(self, 'filter_popover'):
+            self.filter_popover.setFixedWidth(FILTER_PANEL_WIDTH)
+            if adjust and self.filter_popover.isVisible():
+                self.filter_popover.adjustSize()
+                self._place_filter_popover()
+
+    def _collapse_filter_star_menu_if_outside(self):
+        if not hasattr(self, 'filter_star_flyout') or not self.filter_star_flyout.isVisible():
+            return
+        if not self.filter_popover.isVisible():
+            self._hide_filter_star_menu(adjust=False)
+            return
+        pos = QCursor.pos()
+        over_star = any(button.rect().contains(button.mapFromGlobal(pos)) for button in self.filter_rating_buttons)
+        over_flyout = self.filter_star_flyout.isVisible() and self.filter_star_flyout.rect().contains(self.filter_star_flyout.mapFromGlobal(pos))
+        if not (over_star or over_flyout):
+            self._hide_filter_star_menu()
+
+    def _apply_filter_star_menu(self, mode):
+        threshold = self.filter_star_threshold or 1
+        self.set_rating_filter(threshold, mode)
+        self._hide_filter_star_menu()
+
+    def _clear_filter_star_menu(self):
+        self.clear_rating_filter()
+        self._hide_filter_star_menu()
+
+    def _option_filter_clicked(self, key, mode):
+        current = self.filter_option_modes.get(key)
+        self.set_mark_filter_option(key, None if current == mode else mode)
+
+    def _has_mark_filter(self):
+        return bool(self.filter_rating or any(self.filter_option_modes.values()))
+
+    def _mark_filter_signature(self):
+        options = tuple((key, self.filter_option_modes.get(key)) for key in ('keep', 'reject', 'unmarked') if self.filter_option_modes.get(key))
+        return (int(self.filter_rating or 0), self.filter_rating_mode if self.filter_rating else '', options)
+
+    @staticmethod
+    def _matches_mark_filter(state, mark_filter):
+        rating, rating_mode, options = mark_filter
+        if rating:
+            if rating_mode == 'exclude':
+                if state.rating >= rating:
+                    return False
+            elif state.rating < rating:
+                return False
+        for key, mode in options:
+            if key == 'keep':
+                hit = state.flag == 'keep'
+            elif key == 'reject':
+                hit = state.flag == 'reject'
+            else:
+                hit = not (state.rating or state.flag or state.person)
+            if mode == 'include':
+                if not hit:
+                    return False
+            elif hit:
+                return False
+        return True
+
+    def set_rating_filter(self, threshold, mode='include'):
+        value = max(0, min(5, int(threshold or 0)))
+        if value:
+            self.filter_rating = value
+            self.filter_rating_mode = 'exclude' if mode == 'exclude' else 'include'
+        else:
+            self.filter_rating = 0
+            self.filter_rating_mode = ''
+        self._sync_filter_controls()
+        self._update_filter_button()
+        self.filter()
+
+    def clear_rating_filter(self):
+        self.filter_rating = 0
+        self.filter_rating_mode = ''
+        self._sync_filter_controls()
+        self._update_filter_button()
+        self.filter()
+
+    def set_mark_filter_option(self, key, mode=None):
+        if key not in self.filter_option_modes:
+            return
+        self.filter_option_modes[key] = mode if mode in ('include', 'exclude') else None
+        self._sync_filter_controls()
+        self._update_filter_button()
+        self.filter()
+
+    def clear_mark_filters(self, apply=True):
+        self.filter_rating = 0
+        self.filter_rating_mode = ''
+        self.filter_option_modes = {'keep': None, 'reject': None, 'unmarked': None}
+        self._sync_filter_controls()
+        self._update_filter_button()
+        if apply:
+            self.filter()
+
+    def reset_filters(self):
+        self.search.clear()
+        self.clear_mark_filters(apply=False)
+        self._sync_filter_controls()
+        self.filter()
+
     def _search_changed(self, *_):
         if self.active_person_filter and self.search.text().strip() != self.active_person_filter:
             self.active_person_filter = None
+        self._sync_filter_controls()
         self.search_timer.start()
         self._update_filter_button()
 
     def _update_filter_button(self):
         if not hasattr(self, "filter_button"):
             return
-        active = bool(self.search.text().strip() or self.filter_box.currentIndex() != 0)
+        active = bool(self.search.text().strip() or self._has_mark_filter())
         self.filter_button.setProperty("active", "true" if active else "false")
         self.filter_button.style().unpolish(self.filter_button)
         self.filter_button.style().polish(self.filter_button)
@@ -3963,7 +4235,7 @@ class MainWindow(QMainWindow):
         name = str(getattr(self, "active_person_filter", "") or "").strip()
         if not name or self.search.text().strip() != name:
             return False
-        if self.filter_box.currentIndex() != 0:
+        if self._has_mark_filter():
             return False
         if self.folder_scope.currentData():
             return False
@@ -3982,7 +4254,7 @@ class MainWindow(QMainWindow):
         self.search_timer.stop()
         if self.population is not None or getattr(self, "closing", False): return
         self.list_timer.stop()
-        self.filter_spec = (self.search.text().casefold(), self.filter_box.currentIndex(), self.folder_scope.currentData())
+        self.filter_spec = (self.search.text().casefold(), self._mark_filter_signature(), self.folder_scope.currentData())
         self.visible_rows = []; self.filter_cursor = 0
         if len(self.cards) > CATALOG_BATCH:
             self.cards_view.setEnabled(False); self.cards_view.setUpdatesEnabled(False)
@@ -3990,7 +4262,7 @@ class MainWindow(QMainWindow):
         else: self._list_step()
 
     def _filter_rows(self, rows, rebuilding=False):
-        q, mode, scope = self.filter_spec
+        q, mark_filter, scope = self.filter_spec
         for i in rows:
             label, names, directory = self.search_fields[i]
             s = self.catalog.get_state(self.cards[i])
@@ -3999,10 +4271,7 @@ class MainWindow(QMainWindow):
                 for file_entry in self.cards[i].files:
                     face_hits.extend(name.casefold() for name in self._face_names_for_path(file_entry.path))
             ok = not q or q in (label + " " + s.person.casefold() + names) or any(q in name for name in face_hits)
-            if mode==1:ok &= s.rating>0
-            elif mode==2:ok &= s.flag=='keep'
-            elif mode==3:ok &= s.flag=='reject'
-            elif mode==4:ok &= not(s.rating or s.flag or s.person)
+            ok &= self._matches_mark_filter(s, mark_filter)
             if scope: ok &= in_folder_scope(directory, scope)
             item = self.cards_view.item(i)
             if item.isHidden() == ok: item.setHidden(not ok)
@@ -4109,12 +4378,12 @@ class MainWindow(QMainWindow):
         if self.mode.currentIndex() != 0:
             self.mode.setCurrentIndex(0)
         self.search_timer.stop()
-        for widget in (self.search, self.filter_box, self.folder_scope):
+        for widget in (self.search, self.folder_scope):
             widget.blockSignals(True)
         self.search.clear()
-        self.filter_box.setCurrentIndex(0)
+        self.clear_mark_filters(apply=False)
         self.folder_scope.setCurrentIndex(0)
-        for widget in (self.search, self.filter_box, self.folder_scope):
+        for widget in (self.search, self.folder_scope):
             widget.blockSignals(False)
         if hasattr(self, 'scope_key'):
             self.prefs.setValue(self.scope_key, '')
@@ -5222,6 +5491,17 @@ class MainWindow(QMainWindow):
             if card and 0 <= self.file_index < len(card.files):
                 pix = self.cache.get(str(card.files[self.file_index].path))
                 if pix is not None: self.show_pix(obj, pix)
+        if event.type() == QEvent.Type.Enter and obj in getattr(self, "filter_rating_buttons", ()):
+            try:
+                threshold = self.filter_rating_buttons.index(obj) + 1
+            except ValueError:
+                threshold = 0
+            if threshold:
+                self._show_filter_star_menu(threshold)
+        elif event.type() == QEvent.Type.Leave and (obj is getattr(self, "filter_popover", None) or obj in getattr(self, "filter_rating_buttons", ())):
+            timer = getattr(self, "filter_star_hide_timer", None)
+            if timer is not None:
+                timer.start()
         return super().eventFilter(obj, event)
     def closeEvent(self,e):
         if getattr(self, "draining_close", False): e.ignore(); return

@@ -1,12 +1,13 @@
 from __future__ import annotations
 import os, tempfile, time, unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 os.environ['LOCALFRAME_UI_TEST'] = '1'
 
-from PySide6.QtCore import QSettings, Qt, QPoint, QPointF
+from PySide6.QtCore import QSettings, Qt, QPoint, QPointF, QEvent
 from PySide6.QtTest import QTest
 from PySide6.QtGui import QImage, QColor, QWheelEvent
 from PySide6.QtWidgets import QApplication
@@ -138,13 +139,14 @@ class LocalFrameUITests(unittest.TestCase):
         self.assertEqual(w.visible_rows, [0])
 
         w.filter_by_person_name("林小满")
-        w.filter_box.setCurrentIndex(2)  # 废弃筛选；存在人物之外的条件
+        w.set_mark_filter_option('reject', 'include')  # 废弃筛选；存在人物之外的条件
         w.nav_buttons[0].click()
         self.assertEqual(w.search.text(), "林小满")
         self.assertEqual(w.active_person_filter, "林小满")
-        self.assertEqual(w.filter_box.currentIndex(), 2)
+        self.assertEqual(w.filter_option_modes['reject'], 'include')
+        self.assertTrue(w._can_clear_person_filter_from_library() is False)
 
-        w.filter_box.setCurrentIndex(0)
+        w.clear_mark_filters()
         with patch.object(w.folder_scope, "currentData", return_value="folder-key"):
             self.assertFalse(w._can_clear_person_filter_from_library())
             w.nav_buttons[0].click()
@@ -662,6 +664,60 @@ class LocalFrameUITests(unittest.TestCase):
         w.folder_scope.wheelEvent(event)
         self.assertTrue(event.isAccepted())
 
+    def test_rating_filter_hover_menu_and_option_include_exclude(self):
+        w = self.window
+        w.filter_button.click()
+        self.assertTrue(w.filter_popover.isVisible())
+        self.app.processEvents()
+
+        QApplication.sendEvent(w.filter_rating_buttons[2], QEvent(QEvent.Type.Enter))
+        self.app.processEvents()
+        self.assertEqual(w.filter_star_threshold, 3)
+        self.assertTrue(w.filter_star_flyout.isVisibleTo(w.filter_popover))
+        self.assertGreater(w.filter_popover.width(), main.FILTER_PANEL_WIDTH)
+        right_of_stars = max(button.geometry().right() for button in w.filter_rating_buttons)
+        self.assertGreaterEqual(w.filter_star_flyout.geometry().left(), right_of_stars)
+        self.assertIn("≥ 3 星", w.filter_star_include_button.text())
+        self.assertIn("≥ 3 星", w.filter_star_exclude_button.text())
+
+        # Selecting >= 3 stars hides the unrated test photo; the button becomes active.
+        w.filter_star_include_button.click()
+        self.app.processEvents()
+        self.assertEqual((w.filter_rating, w.filter_rating_mode), (3, 'include'))
+        self.assertEqual(w.visible_rows, [])
+        self.assertEqual(w.filter_button.property('active'), 'true')
+        self.assertFalse(w.filter_star_flyout.isVisible())
+        self.assertIn("选择：≥ 3 星", w.filter_rating_summary.text())
+
+        w.set_rating_filter(3, 'exclude')
+        self.assertTrue(w._matches_mark_filter(SimpleNamespace(rating=2, flag='', person=''), w._mark_filter_signature()))
+        self.assertFalse(w._matches_mark_filter(SimpleNamespace(rating=3, flag='', person=''), w._mark_filter_signature()))
+        self.assertTrue(w._matches_mark_filter(SimpleNamespace(rating=0, flag='', person=''), w._mark_filter_signature()))
+        w.clear_mark_filters()
+        self.assertEqual(w.visible_rows, [0])
+
+        # Include / exclude are independent toggle states per option.
+        w.filter_option_buttons[('keep', 'include')].click()
+        self.assertEqual(w.filter_option_modes['keep'], 'include')
+        w.filter_option_buttons[('keep', 'exclude')].click()
+        self.assertEqual(w.filter_option_modes['keep'], 'exclude')
+        self.assertFalse(w.filter_option_buttons[('keep', 'include')].isChecked())
+        self.assertTrue(w.filter_option_buttons[('keep', 'exclude')].isChecked())
+        w.filter_option_buttons[('keep', 'exclude')].click()
+        self.assertIsNone(w.filter_option_modes['keep'])
+
+        state = SimpleNamespace(rating=3, flag='keep', person='')
+        w.set_mark_filter_option('keep', 'include')
+        w.set_rating_filter(4, 'exclude')
+        self.assertTrue(w._matches_mark_filter(state, w._mark_filter_signature()))
+        self.assertEqual(w._mark_filter_signature(), (4, 'exclude', (('keep', 'include'),)))
+        w.search.setText('landscape')
+        w.reset_filters()
+        self.assertEqual(w.search.text(), '')
+        self.assertEqual(w.filter_rating, 0)
+        self.assertEqual(w.filter_option_modes, {'keep': None, 'reject': None, 'unmarked': None})
+        self.assertEqual(w.filter_button.property('active'), 'false')
+
     def test_workbench_star_flags_fit_layout_and_settings(self):
         w = self.window
         w.resize(1400, 900)
@@ -680,7 +736,7 @@ class LocalFrameUITests(unittest.TestCase):
         w.search.setText('landscape')
         self.assertEqual(w.filter_button.property('active'), 'true')
         w.search.clear()
-        w.filter_box.setCurrentIndex(0)
+        w.clear_mark_filters()
         self.assertEqual(w.filter_button.property('active'), 'false')
         w.filter_popover.hide()
         self.assertEqual(w.preview.styleSheet().split("background: ",1)[1].split(";",1)[0], main.window_color(w._dark_theme))
@@ -789,14 +845,14 @@ class LocalFrameUITests(unittest.TestCase):
                          sorted((left, left, nested), key=str))
         w.search.setText("landscape")
         w.set_flag("keep")
-        w.filter_box.setCurrentIndex(2)
+        w.set_mark_filter_option('keep', 'include')
         self.assertEqual(len(visible()), 1)
         kept = visible()[0]
         self.assertIn(kept.directory, (left, nested))
         choose(right)
         self.assertEqual(w.folder_scope.currentText(), "selects (1)")
         self.assertIn("east", w.folder_scope.currentItem().toolTip())
-        self.assertEqual((w.search.text(), w.filter_box.currentIndex()), ("landscape", 2))
+        self.assertEqual((w.search.text(), w.filter_option_modes['keep']), ("landscape", "include"))
         self.assertFalse(visible()); self.assertIsNone(w.current_card())
         self.assertEqual(w.cards_view.currentRow(), -1)
         self.assertTrue(w.preview.text()); self.assertFalse(w.preview.property("hasImage"))

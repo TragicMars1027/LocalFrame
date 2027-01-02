@@ -111,7 +111,7 @@ class ResponsivenessTests(unittest.TestCase):
                 w.keep_button.click()
                 self.pump_until(started.is_set, 2)
                 w.reject_button.click()
-                w.filter_box.setCurrentIndex(3)
+                w.set_mark_filter_option('reject', 'include')
                 self.assertTrue(w.reject_button.isChecked())
                 self.assertFalse(w.cards_view.item(0).isHidden())
                 QTimer.singleShot(0, lambda: beats.append(True))
